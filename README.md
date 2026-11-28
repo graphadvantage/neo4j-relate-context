@@ -1,7 +1,7 @@
 # neo4j-relate-context
 
 A federated capture and recall architecture for enterprise agent memory, built
-with [Relate](https://relate.ai) and [Neo4j Aura](https://neo4j.com/cloud/platform/aura-graph-database/).
+with [Relate](https://relatedb.ai) and [Neo4j Aura](https://neo4j.com/cloud/platform/aura-graph-database/).
 
 Claude Desktop, Claude Code, and Codex retain separate capture graphs and
 contribute to a shared enterprise graph. Agents can recall prior work across
@@ -19,8 +19,8 @@ Relate databases, `codex.rl` and `claude-code.rl`. Background replication brings
 both into the shared Aura graph. Either agent can recall repository turns,
 decisions, and sessions using full-text relevance and recency, without embeddings.
 
- SSH and HTTPS origins
-for the same repository share a key; worktrees retain that identity. The host
+Repository identity is canonical across remotes: SSH and HTTPS origins for the
+same repository share a key, and worktrees retain that identity. The host
 launcher forwards repository metadata into Docker. Git anchors supplied by an
 agent retain their reported provenance; live Git remains authoritative.
 
