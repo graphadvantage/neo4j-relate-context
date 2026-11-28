@@ -1,10 +1,10 @@
 import { pushActivityKey, VISIBLE_ACTIVITY_MS, type ActivityTimes } from './activity-observer.ts';
 type PushState = {state: string; push_id?: string; started_at?: string; last_pushed_at?: string};
 type Commit = {id: string; call_id?: string; kind: string; at: string};
-export type CaptureEvent = { id: string; kind: string; timestamp: string; connection: string; host: string; server: string; username: string; agent?: string; project?: string; context_kind?: 'Chat' | 'Code'; tool?: string; arguments?: Record<string,unknown>; call_id?: string; cypher?: string; parameters?: unknown; status?: string; duration_ms?: number; row_count?: number; redacted?: boolean; response?: unknown; database?: string; identity_source?: string; persisted_offset?: number; database_state?: string; replication?: PushState; client_info?: {name: string}; commits?: Commit[] };
+export type CaptureEvent = { id: string; kind: string; timestamp: string; connection: string; host: string; server: string; username: string; agent?: string; project?: string; context_kind?: 'Chat' | 'Code'; tool?: string; arguments?: Record<string,unknown>; call_id?: string; cypher?: string; parameters?: unknown; status?: string; duration_ms?: number; row_count?: number; redacted?: boolean; response?: unknown; database?: string; storage_id?: string; username_identity_source?: string; identity_source?: string; persisted_offset?: number; database_state?: string; replication?: PushState; client_info?: {name: string}; commits?: Commit[] };
 export type RecallActivity = {id: string; agent: string; host: string; project?: string; tool: string; started_at: string; finished_at?: string; state: string};
 export type IntentStatistics = {state: string; groups: {project?: string; agents: string[]; intents: number}[]};
-export type Route = { connection: string; server: string; agent: string; host: string; username: string; project?: string; database: string; last_seen: string; active: boolean; identity_source: string; persisted_offset: number; database_state: string; replication: PushState; client_info?: {name: string}; commits?: Commit[] };
+export type Route = { connection: string; server: string; agent: string; host: string; username: string; project?: string; database: string; storage_id?: string; last_seen: string; active: boolean; identity_source: string; persisted_offset: number; database_state: string; replication: PushState; client_info?: {name: string}; commits?: Commit[] };
 export type Diagnostic = {id: string; source?: string; file?: string; offset?: number; error: string; first_seen: string; active: boolean; resolved_at?: string | null};
 export type Snapshot = { revision?: number; events: CaptureEvent[]; recalls?: RecallActivity[]; intent_stats?: IntentStatistics; cowork_stats?: {state: string; groups: {agent: string; project: string; hits: number}[]}; stats?: {groups: {agent?: string; project?: string; requests: number; cyphers: number}[]} | null; error_history?: Diagnostic[]; errors: {file: string; error: string; offset: number}[]; window: number; replication: {state: string}; routes?: Route[]; enterprise?: {name: string; kind: string} | null };
 export type Box = { id: string; title: string; subtitle: string; kind: string; x?: number; y?: number };
@@ -57,7 +57,8 @@ export function savedCoworkRecallHits(snapshot: Snapshot, agent: string, project
 
 export function topologyGraph(records: CaptureEvent[], enterprise: Snapshot['enterprise'], replication: string, now=Date.now(), received?: ActivityTimes, recalls: RecallActivity[]=[]) {
   const boxes = new Map<string, Box>(), edges = new Map<string, Edge>();
-  const actorKey = (e: {host: string; agent?: string}) => JSON.stringify([e.host,e.agent || '?']);
+  const hostKey = (host: string) => host.replace(/\.local$/i, '').toLowerCase();
+  const actorKey = (e: {host: string; agent?: string}) => JSON.stringify([hostKey(e.host),e.agent || '?']);
   const latest = new Map<string,CaptureEvent>();
   const latestRecall = new Map<string,CaptureEvent>();
   const receipts = new Map<string,RecallActivity>();
@@ -83,7 +84,7 @@ export function topologyGraph(records: CaptureEvent[], enterprise: Snapshot['ent
   }
   const aura = enterprise ? node('aura', enterprise.name, 'Aura instance · ' + (replication === 'synced' ? 'last push confirmed' : replication === 'disabled' ? 'replication disabled' : replication), 'aura') : null;
   for (const event of records) {
-    const host = node('host:' + event.host, event.host.replace(/\.local$/i, ''), 'Host · ' + event.username, 'host');
+    const host = node('host:' + hostKey(event.host), event.host.replace(/\.local$/i, ''), 'Host · ' + event.username, 'host');
     const agentId = actorKey(event);
     const agent = node('agent:' + agentId, event.agent || event.client_info?.name || 'Historical client', event.identity_source === 'mcp_client' ? 'Discovered from MCP client' : event.agent ? 'Configured agent' : event.client_info ? 'Client needs an agent mapping' : 'Identity not recorded in history', 'agent');
     if(aura) {
@@ -107,7 +108,7 @@ export function topologyGraph(records: CaptureEvent[], enterprise: Snapshot['ent
     const server = node('server:' + JSON.stringify([agentId, event.server]), event.server, 'MCP server · observed transport', 'server');
     const database = event.database;
     const persisted = !!event.persisted_offset;
-    const destination = database ? node('database:' + JSON.stringify([event.host, database]), database,
+    const destination = database ? node('database:' + (event.storage_id || JSON.stringify([hostKey(event.host), database])), database,
       event.database_state === 'error' ? 'Relate · bootstrap error' : event.database_state === 'retrying' ? 'Relate · write retry pending' : persisted ? 'Relate database · locally saved' : 'Relate database · opening', 'store')
       : event.database_state ? node('unresolved:'+agentId, 'Awaiting agent identity', 'Database routing pending', 'store')
       : node('legacy-index', 'capture.rl', 'Legacy capture index', 'store');

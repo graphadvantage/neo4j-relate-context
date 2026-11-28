@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from relate_tap.privacy import sanitize
 from relate_tap.tap import os_username, query_arguments, Recorder, response_details
@@ -20,6 +21,10 @@ for line in sys.stdin.buffer:
 
 
 class TapTest(unittest.TestCase):
+    def setUp(self):
+        folder=self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ,{'RELATE_TAP_HOME':folder,'RELATE_TAP_WRITER':'native'}))
+
     def test_exact_interface_and_transparent_bytes(self):
         with tempfile.TemporaryDirectory() as folder:
             spool = Path(folder)/"spool"

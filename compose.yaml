@@ -1,27 +1,46 @@
+name: neo4j-relate-context
 services:
+  import-databases:
+    image: relate-tap:local
+    build: .
+    entrypoint: ["relate-start", "python3", "-m", "relate_tap.volume_init", "--per-agent"]
+    environment:
+      RELATE_TAP_VOLUME_AGENTS: claude-desktop,claude-code,codex
+    volumes:
+      - claude-desktop-data:/agents/claude-desktop
+      - claude-code-data:/agents/claude-code
+      - codex-data:/agents/codex
+      - ./docker/seed:/seed:ro
+    restart: "no"
   console:
     container_name: relate-console
     image: relate-tap:local
     build: .
+    depends_on:
+      import-databases:
+        condition: service_completed_successfully
     init: true
-    entrypoint: ["relate-console"]
+    entrypoint: ["relate-start", "relate-console"]
     env_file:
       - path: .env
         required: false
     environment:
       RELATE_CONSOLE_FRONTEND: /app/frontend/dist
-      RELATE_CONSOLE_SOURCES: /config/sources.json
-      RELATE_CONSOLE_SOURCE_DIR: /sources
+      RELATE_CONSOLE_SOURCES: /app/docker/sources.json
+      RELATE_CONSOLE_SOURCE_DIR: /data/agents
+      RELATE_TAP_DATABASE_DIR: /data/agents
+      RELATE_TAP_DATABASE_LAYOUT: per-agent
+      RELATE_TAP_VOLUME_AGENTS: claude-desktop,claude-code,codex
+      RELATE_TAP_HOME: /data/runtime
+      RELATE_TAP_MANAGED_AURA: "1"
     ports:
       - "127.0.0.1:${RELATE_CONSOLE_PORT:-8080}:8080"
     volumes:
-      - type: bind
-        source: ${RELATE_TAP_SPOOL:-${HOME:-${USERPROFILE}}/.relate-tap/spool}
-        target: /spool
-        read_only: true
       - capture-data:/data
-      - ${RELATE_TAP_DATABASE_DIR:-${HOME:-${USERPROFILE}}/.relate-tap/databases}:/sources:ro
-      - ./docker/sources.json:/config/sources.json:ro
+      - claude-desktop-data:/data/agents/claude-desktop
+      - claude-code-data:/data/agents/claude-code
+      - codex-data:/data/agents/codex
+      - tap-spool:/spool
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=5)"]
@@ -31,3 +50,7 @@ services:
       retries: 3
 volumes:
   capture-data:
+  claude-desktop-data:
+  claude-code-data:
+  codex-data:
+  tap-spool:

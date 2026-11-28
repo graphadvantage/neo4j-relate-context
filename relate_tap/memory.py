@@ -9,10 +9,12 @@ import time
 
 from database_lock import DatabaseLock
 from memory_graph import ENTITIES, EXCHANGE, LOAD, RECALL, clean, direct_query, exchange, save_note
-from .bootstrap import atomic_json, canonical_agent, database_for, settings, start_worker, tap_home
+from .bootstrap import atomic_json, canonical_agent, database_for, settings, start_worker, tap_home, writer_mode
 
 
 def execute(agent, project, operation, payload=None, limit=5):
+    if writer_mode() == 'remote':
+        raise ValueError('Native database access is disabled; use the Docker memory MCP')
     agent = canonical_agent(agent)
     project = clean(project,512,'project')
     if operation == 'flush':

@@ -1,4 +1,5 @@
 import tempfile
+import os
 import unittest
 import subprocess
 from pathlib import Path
@@ -48,7 +49,7 @@ class ContextLabelsTest(unittest.TestCase):
     def test_tap_labels_are_transported_without_reclassifying_legacy_events(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            with patch('relate_tap.tap.start_worker'),patch('relate_tap.tap.install_skill',return_value={}):
+            with patch.dict(os.environ,{'RELATE_TAP_WRITER':'native'}),patch('relate_tap.tap.start_worker'),patch('relate_tap.tap.install_skill',return_value={}):
                 recorder=Recorder(root,'server','codex','shared','Code')
                 self.assertEqual(recorder.route['context_kind'],'Code')
                 recorder.emit('connected');recorder.close(0)

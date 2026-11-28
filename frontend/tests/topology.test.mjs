@@ -260,3 +260,27 @@ test('intent totals count distinct saved intents with originating agent and proj
  assert.equal(savedUserIntentCount(fixture,'Unspecified','Unspecified'),1);
  assert.equal(savedUserIntentCount({...fixture,intent_stats:{state:'unavailable',groups:[]}},'',''),null);
 });
+
+test('memory and host-forwarded Desktop routes share one host, agent, and volume',()=>{
+ const desktop={...route,connection:'host-domain',host:'My-MacBook.local',username:'person',
+   storage_id:'console:/data/agents/claude-desktop/claude-desktop.rl'};
+ const memory={...desktop,connection:'container-memory',server:'relate-memory-mcp',host:'My-MacBook'};
+ const graph=topologyGraph(topologyView({...snapshot,routes:[desktop,memory],events:[]},false,'','',now).records,snapshot.enterprise,'disabled',now);
+ assert.equal(graph.boxes.filter(n=>n.kind==='host').length,1);
+ assert.equal(graph.boxes.filter(n=>n.kind==='agent' && n.title==='claude-desktop').length,1);
+ assert.equal(graph.boxes.filter(n=>n.kind==='store' && n.title==='claude-desktop.rl').length,1);
+ assert.equal(graph.boxes.filter(n=>n.kind==='server').length,2);
+});
+
+test('the same shared volume has one database node even across client hosts',()=>{
+ const one={...route,connection:'one',host:'host-a',storage_id:'console:shared-desktop'};
+ const two={...one,connection:'two',host:'host-b'};
+ const graph=topologyGraph(topologyView({...snapshot,routes:[one,two],events:[]},false,'','',now).records,snapshot.enterprise,'disabled',now);
+ assert.equal(graph.boxes.filter(n=>n.kind==='host').length,2);
+ assert.equal(graph.boxes.filter(n=>n.kind==='agent').length,2);
+ assert.equal(graph.boxes.filter(n=>n.kind==='store').length,1);
+ // Native databases with only the same basename remain distinct.
+ delete one.storage_id; delete two.storage_id;
+ const native=topologyGraph(topologyView({...snapshot,routes:[one,two],events:[]},false,'','',now).records,snapshot.enterprise,'disabled',now);
+ assert.equal(native.boxes.filter(n=>n.kind==='store').length,2);
+});

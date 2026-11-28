@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 
+from database_lock import DatabaseLock
 from memory_graph import RELATE
 
 
@@ -98,7 +99,10 @@ class Sources:
         for directory in (self.directory, self.extra_directory):
             if not directory:
                 continue
-            for path in sorted(directory.glob('*.rl')):
+            paths = list(directory.glob('*.rl'))
+            if directory == self.extra_directory:
+                paths += list(directory.glob('*/*.rl'))
+            for path in sorted(paths):
                 if not path.is_file() or path.is_symlink():
                     continue
                 key = 'agent-' + hashlib.sha256(str(path).encode()).hexdigest()[:16]
@@ -119,6 +123,8 @@ class Sources:
         started = time.monotonic()
         if source["kind"] == "relate":
             lock = self.capture_lock if source_id == 'capture' else self.database_locks.get(source['path'])
+            if lock is None and self.extra_directory and self.extra_directory in Path(source['path']).parents:
+                lock = DatabaseLock(source['path'])
             if lock:
                 with lock:
                     result = self.local(source, query, parameters)

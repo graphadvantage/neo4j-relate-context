@@ -1,0 +1,59 @@
+(
+set -euo pipefail
+
+mcp_stage="$(mktemp -d)"
+trap 'rm -rf "$mcp_stage"' EXIT
+
+case "$(uname -m)" in
+  arm64)  mcp_arch=arm64 ;;
+  x86_64) mcp_arch=x86_64 ;;
+  *) echo "Unsupported Mac architecture"; exit 1 ;;
+esac
+
+mcp_asset="neo4j-mcp_Darwin_${mcp_arch}.tar.gz"
+mcp_release="https://github.com/neo4j/mcp/releases/download/v2.1.2"
+
+curl -fL "$mcp_release/$mcp_asset" -o "$mcp_stage/$mcp_asset"
+curl -fL "$mcp_release/neo4j-mcp_2.1.2_checksums.txt" \
+  -o "$mcp_stage/checksums.txt"
+
+(
+  cd "$mcp_stage"
+  awk -v asset="$mcp_asset" '$2 == asset {print}' \
+    checksums.txt > selected-checksum.txt
+  test -s selected-checksum.txt
+  shasum -a 256 -c selected-checksum.txt
+)
+
+tar -xzf "$mcp_stage/$mcp_asset" -C "$mcp_stage"
+"$mcp_stage/neo4j-mcp" --version
+
+if [ ! -e /usr/local/bin/neo4j-mcp.v1.2.0 ]; then
+  sudo cp -p /usr/local/bin/neo4j-mcp \
+    /usr/local/bin/neo4j-mcp.v1.2.0
+fi
+
+sudo mkdir -p /usr/local/libexec
+sudo install -m 755 "$mcp_stage/neo4j-mcp" \
+  /usr/local/libexec/neo4j-mcp-2.1.2
+
+cat > "$mcp_stage/launcher" <<'BASH'
+#!/bin/bash
+set -e
+
+for key in URI USERNAME PASSWORD DATABASE READ_ONLY TELEMETRY \
+           LOG_LEVEL LOG_FORMAT SCHEMA_SAMPLE_SIZE; do
+  old="NEO4J_$key"
+  new="NEO4J_MCP_$key"
+  if ! printenv "$new" >/dev/null && printenv "$old" >/dev/null; then
+    export "$new=${!old}"
+  fi
+done
+
+export NEO4J_MCP_DATABASE="${NEO4J_MCP_DATABASE:-neo4j}"
+exec /usr/local/libexec/neo4j-mcp-2.1.2 "$@"
+BASH
+
+sudo install -m 755 "$mcp_stage/launcher" /usr/local/bin/neo4j-mcp
+/usr/local/bin/neo4j-mcp --version
+)

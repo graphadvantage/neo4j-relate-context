@@ -1,5 +1,62 @@
 # Relate tap and context console
 
+## Docker package (default)
+
+Run `docker compose up --build -d` from the checkout with your private `.env`.
+Subsequent starts use `docker compose up`. The image includes Relate, Python,
+Node, the memory MCP, the tap, and the console. Neo4j MCP v2 is a separate
+host prerequisite; [install it here](https://github.com/neo4j/mcp/releases) if needed. Startup runs
+`relate upgrade --yes` before import and before serving; upgrade failures stop
+startup and the installed version is logged.
+
+The default package has **one named volume per database**:
+
+| Volume | File |
+| --- | --- |
+| `claude-desktop-data` | `/data/agents/claude-desktop/claude-desktop.rl` |
+| `claude-code-data` | `/data/agents/claude-code/claude-code.rl` |
+| `codex-data` | `/data/agents/codex/codex.rl` |
+| `capture-data` | `/data/capture.rl` |
+
+The capture volume also retains console checkpoints and diagnostics; `tap-spool`
+is a separate transport volume. No host `.rl` files are mounted into the default
+runtime. All graph operations use Linux-side locks, including console queries.
+A single console worker per agent owns Aura replication; memory MCP flush calls
+queue work for that worker instead of starting competing replication loops.
+
+For a one-time migration, `python3 -B scripts/prepare-docker-seed.py` creates
+locked, consistent native snapshots under ignored `docker/seed/`. It preserves
+the originals. The importer validates checksums and opens each copy before
+publishing it to its agent volume; it never replaces an existing database.
+Receipts beside the imported files record initial checksums and node counts.
+This is a point-in-time copy, not ongoing synchronization with host databases.
+
+`bash scripts/setup-agents.sh` previews host agent setup; add `--apply` to back
+up and update memory registrations and install missing coding skills. Windows
+uses `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-agents.ps1`
+with the same optional `--apply`. The temporary setup container mounts the host
+home directory; only detected agent configuration and instruction files are
+changed, and unrelated entries are preserved. Restart clients afterward.
+
+The Bash/PowerShell `scripts/relate-mcp` launchers forward stdio into the running
+console with `docker compose exec -T`. Host Git origin and common-directory
+metadata supply canonical project identity; database access and the tap run
+inside Docker. The host commit/dirty state is not independently observed there.
+Neo4j MCP stays on the host, and existing domain registrations are retained
+by the setup tool. Unwrapped host stdio calls are not automatically observed by the
+Docker tap unless a host tap forwards capture. Setup switches the host tap to
+`writer: remote` in its settings: it posts redacted copies to `/api/capture`,
+opens no host database, and starts no host writer. Docker owns the persisted
+spool, agent graphs, query locks, and Aura replication. Native compatibility
+mode remains available by restoring the backed-up settings. The
+generic Docker server launcher requires an explicitly supplied command that
+exists in the image; it has no bundled domain server. See the [README installation guide](../README.md#installation)
+for credentials, source configuration, and Desktop permissions.
+
+The sections below document the transport and optional native compatibility
+mode. Its separate file is `compose.native.yaml`; never start both deployments
+on port 8080 at the same time. The original host databases remain usable there.
+
 The tap wraps a vanilla **stdio MCP** command without changing its server:
 
 ```sh
@@ -26,11 +83,11 @@ python -m pip install -e .
 export RELATE_TAP_SPOOL="$HOME/.relate-tap/spool"
 mkdir -p "$RELATE_TAP_SPOOL"
 mkdir -p "$HOME/.relate-tap/databases"
-docker compose up --build -d
+docker compose -f compose.native.yaml up --build -d
 relate-tap --name neo4j-fraud -- node server.js
 ```
 
-Open <http://localhost:8080>. `docker compose down` stops the collector; its named
+Open <http://localhost:8080>. `docker compose -f compose.native.yaml down` stops the collector; its named
 data volume retains the `.rl` graph and ingestion checkpoints. Use the same spool
 directory in every tap and in Compose. If omitted in a native tap, the spool
 defaults to `~/.relate-tap/spool`; Compose uses the same user-home default.
@@ -45,7 +102,7 @@ py -3 -m venv .venv
 python -m pip install -e .
 $env:RELATE_TAP_SPOOL = Join-Path $HOME '.relate-tap/spool'
 New-Item -ItemType Directory -Force $env:RELATE_TAP_SPOOL
-docker compose up --build -d
+docker compose -f compose.native.yaml up --build -d
 relate-tap --name neo4j-fraud -- node server.js
 ```
 
@@ -74,7 +131,7 @@ connection in each agent's configuration; this does not automatically discover
 future servers. No existing Claude configuration is modified by installation.
 Remote Streamable HTTP/SSE MCP connections are not proxied in this first version.
 
-## Codex memory connection
+## Native Codex memory connection
 
 Configure the installed native memory server in `~/.codex/config.toml`:
 

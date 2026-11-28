@@ -11,7 +11,7 @@ import sys
 from aura_sync import AuraSync, DEFAULT_CREDENTIALS
 from database_lock import DatabaseLock
 from memory_graph import ENTITIES, EXCHANGE, LOAD, RECALL, SESSION, clean, direct_query, exchange, save_note
-from relate_tap.bootstrap import database_for, canonical_agent, discover_project, settings, context_kind
+from relate_tap.bootstrap import database_for, canonical_agent, discover_project, settings, context_kind, writer_mode
 
 DEFAULT_DATABASE = database_for('claude-desktop')
 
@@ -220,11 +220,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--agent", type=canonical_agent, default="claude-desktop")
     parser.add_argument("--project")
+    parser.add_argument("--no-project-discovery", action="store_true")
     parser.add_argument("--database", type=Path)
     aura = parser.add_mutually_exclusive_group()
     aura.add_argument("--aura", type=Path, default=DEFAULT_CREDENTIALS)
     aura.add_argument("--no-aura", action="store_true")
     args = parser.parse_args(argv)
+    if writer_mode() == 'remote' and os.environ.get('RELATE_TAP_MANAGED_AURA') != '1':
+        parser.error('Native memory is disabled; reconnect using the Docker memory launcher')
     database = (args.database or database_for(args.agent)).resolve()
     if database.suffix != ".rl":
         parser.error("Expected a Relate .rl path")
@@ -240,8 +243,15 @@ def main(argv=None):
         with graph_lock:
             return direct_query(database, statement, parameters, read_only=read_only)
 
-    sync = None if args.no_aura else AuraSync(database, Path(settings().get("aura_credentials") or args.aura).resolve(), graph_lock)
-    serve(run, sync, args.agent, args.project or (discover_project() if args.agent != "claude-desktop" else None))
+    if args.no_aura:
+        sync = None
+    elif os.environ.get('RELATE_TAP_MANAGED_AURA') == '1':
+        from relate_tap.managed_sync import ManagedSync
+        sync = ManagedSync(args.agent)
+    else:
+        sync = AuraSync(database, Path(settings().get("aura_credentials") or args.aura).resolve(), graph_lock)
+    project = args.project or (discover_project() if args.agent != "claude-desktop" and not args.no_project_discovery else None)
+    serve(run, sync, args.agent, project)
 
 
 if __name__ == "__main__":
