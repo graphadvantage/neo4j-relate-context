@@ -13,6 +13,8 @@ from .bootstrap import atomic_json, canonical_agent, database_for, settings, sta
 
 
 def execute(agent, project, operation, payload=None, limit=5):
+    if os.environ.get('RELATE_TAP_WRITER', settings().get('writer')) == 'remote':
+        raise ValueError('Native database access is disabled; use the Docker memory MCP')
     agent = canonical_agent(agent)
     project = clean(project,512,'project')
     if operation == 'flush':

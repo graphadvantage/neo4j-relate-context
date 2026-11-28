@@ -17,7 +17,7 @@ import uuid
 
 from .privacy import sanitize
 from .bootstrap import (atomic_json, canonical_agent, client_identity, database_for,
-                        discover_agent, discover_project, install_skill, start_worker, context_kind)
+                        discover_agent, discover_project, install_skill, start_worker, context_kind, settings)
 
 
 def now():
@@ -74,10 +74,24 @@ def response_details(message):
 
 class Recorder:
     def __init__(self, directory, name, agent=None, project=None, kind=None):
-        directory.mkdir(parents=True, exist_ok=True)
+        self.remote = None
+        if os.environ.get('RELATE_TAP_WRITER', settings().get('writer', 'native')) == 'remote':
+            from .remote_capture import RemoteCapture
+            self.remote = RemoteCapture()
+        else:
+            directory.mkdir(parents=True, exist_ok=True)
+        self.runtime_host = socket.gethostname()
+        self.runtime_username = os_username()
+        forwarded = os.environ.get('RELATE_TAP_MANAGED_AURA') == '1'
+        self.host = os.environ.get('RELATE_TAP_CLIENT_HOST') if forwarded else None
+        self.host = self.host or self.runtime_host
+        self.username = os.environ.get('RELATE_TAP_CLIENT_USERNAME') if forwarded else None
+        self.username = self.username or self.runtime_username
+        self.host_identity_source = 'client_reported' if forwarded and os.environ.get('RELATE_TAP_CLIENT_HOST') else 'os'
+        self.username_identity_source = 'client_reported' if forwarded and os.environ.get('RELATE_TAP_CLIENT_USERNAME') else 'os'
         self.connection = str(uuid.uuid4())
         self.path = directory / f"{self.connection}.jsonl"
-        self.fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        self.fd = None if self.remote else os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         self.lock = threading.Lock()
         self.pending = {}
         self.name, self.agent, self.project = name, agent, project
@@ -103,16 +117,18 @@ class Recorder:
             return
         self.context_kind = context_kind(self.project,self.agent,self.context_kind_override) if self.agent else None
         try:
-            skill = install_skill(self.agent) if self.agent else {'state': 'pending'}
+            skill = {'state':'remote','detail':'Skills are installed by agent setup'} if self.remote else (install_skill(self.agent) if self.agent else {'state': 'pending'})
         except OSError as exc:
             skill = {'state': 'error', 'error': type(exc).__name__}
         self.route = {'connection': self.connection, 'server': self.name, 'agent': self.agent,
-                      'host': socket.gethostname(), 'username': os_username(), 'project': self.project,
+                      'host': self.host, 'username': self.username, 'project': self.project,
+                      'runtime_host': self.runtime_host, 'runtime_username': self.runtime_username,
+                      'host_identity_source': self.host_identity_source, 'username_identity_source': self.username_identity_source,
                       'context_kind': self.context_kind,
                       'client_info': self.client_info, 'identity_source': 'configured' if self.override else 'mcp_client',
                       'database': database_for(self.agent).name if self.agent else None,
-                      'database_path': str(database_for(self.agent)) if self.agent else None,
-                      'writer': os.environ.get('RELATE_TAP_WRITER', 'native'),
+                      'database_path': str(database_for(self.agent)) if self.agent and not self.remote else None,
+                      'writer': 'console' if self.remote else os.environ.get('RELATE_TAP_WRITER', 'native'),
                       'skill': skill, 'connected': True}
         self.heartbeat()
         if self.agent and self.worker_agent != self.agent and self.route['writer'] == 'native':
@@ -127,7 +143,10 @@ class Recorder:
         if self.route:
             with self.route_lock:
                 self.route.update(last_seen=now(), connected=connected)
-                atomic_json(self.route_path, self.route)
+                if self.remote:
+                    self.remote.post('route', self.route)
+                else:
+                    atomic_json(self.route_path, self.route)
 
     def keepalive(self):
         while not self.stopped.wait(5):
@@ -145,7 +164,9 @@ class Recorder:
     def emit(self, kind, **fields):
         event = {"id": str(uuid.uuid4()), "kind": kind, "timestamp": now(),
                  "connection": self.connection, "server": self.name,
-                 "host": socket.gethostname(), "username": os_username(),
+                 "host": self.host, "username": self.username,
+                 "runtime_host": self.runtime_host, "runtime_username": self.runtime_username,
+                 "host_identity_source": self.host_identity_source, "username_identity_source": self.username_identity_source,
                  "agent": self.agent, "project": self.project,
                  "context_kind": self.context_kind,
                  "attribution": ('configured' if self.override else 'mcp_client') if self.agent else "unknown",
@@ -156,6 +177,9 @@ class Recorder:
         event = safe
         data = (json.dumps(event, ensure_ascii=False) + "\n").encode()
         with self.lock:
+            if self.remote:
+                self.remote.post('event', event)
+                return
             view = memoryview(data)
             while view:
                 view = view[os.write(self.fd, view):]
@@ -209,7 +233,8 @@ class Recorder:
             self.emit("response", call_id=call, status="connection_closed", row_count=None,
                       duration_ms=(time.monotonic()-started)*1000)
         self.emit("disconnected", returncode=returncode)
-        os.close(self.fd)
+        if self.fd is not None:
+            os.close(self.fd)
 
 
 def main():

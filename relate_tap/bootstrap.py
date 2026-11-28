@@ -67,8 +67,19 @@ def database_directory():
     return Path(os.environ.get('RELATE_TAP_DATABASE_DIR') or settings().get('database_dir') or tap_home()/'databases')
 
 
+def agent_database(directory, agent):
+    agent = canonical_agent(agent)
+    root = Path(directory)
+    if os.environ.get('RELATE_TAP_DATABASE_LAYOUT') == 'per-agent':
+        configured = os.environ.get('RELATE_TAP_VOLUME_AGENTS')
+        if configured and agent not in configured.split(','):
+            raise ValueError('No dedicated Docker volume configured for this agent')
+        root = root/agent
+    return root/(agent+'.rl')
+
+
 def database_for(agent):
-    return database_directory()/(canonical_agent(agent)+'.rl')
+    return agent_database(database_directory(), agent)
 
 
 def atomic_json(path, data):
@@ -114,6 +125,8 @@ def install_skill(agent):
 
 
 def start_worker(agent, spool):
+    if os.environ.get('RELATE_TAP_WRITER', settings().get('writer')) == 'remote':
+        return
     home = tap_home()
     logs = home/'logs'
     logs.mkdir(parents=True, exist_ok=True)
@@ -135,6 +148,10 @@ def context_kind(project, agent=None, explicit=None, directory=None):
     # Desktop projects are chat contexts even when launched inside a checkout.
     if canonical_agent(agent) == 'claude-desktop':
         return 'Chat'
+    if (os.environ.get('RELATE_TAP_MANAGED_AURA') == '1'
+            and project == os.environ.get('RELATE_TAP_HOST_PROJECT')
+            and os.environ.get('RELATE_TAP_HOST_CONTEXT_KIND') == 'Code'):
+        return 'Code'
     directory = Path(directory or Path.cwd()).resolve()
     try:
         result = subprocess.run(['git', '-C', str(directory), 'rev-parse', '--git-dir'],

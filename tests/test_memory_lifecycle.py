@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -28,7 +29,7 @@ class GitStateTest(unittest.TestCase):
             command=[sys.executable,str(Path(__file__).resolve().parents[1]/'memory_mcp.py'),
                      '--agent','codex','--no-aura','--database',str(root/'native.rl')]
             result=subprocess.run(command,cwd=repo,input=''.join(json.dumps(r)+'\n' for r in requests),
-                                  capture_output=True,text=True,timeout=15)
+                                  capture_output=True,text=True,timeout=15,env={**os.environ,'RELATE_TAP_HOME':str(root/'tap-home')})
             self.assertEqual(result.returncode,0,result.stderr)
             replies=[json.loads(line)['result'] for line in result.stdout.splitlines()]
             self.assertIn('git:github.com/team/backend',replies[0]['instructions'])

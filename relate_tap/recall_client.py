@@ -20,7 +20,7 @@ def request(operation, arguments, project=None, agent=None):
     body={**arguments,**scoped}
     body.pop('scope_key',None)
     if agent:
-        body['_client']={'agent':agent,'host':socket.gethostname()}
+        body['_client']={'agent':agent,'host':os.environ.get('RELATE_TAP_CLIENT_HOST') or socket.gethostname()}
     base=os.environ.get('RELATE_MEMORY_CONSOLE_URL') or settings().get('console_url') or 'http://127.0.0.1:8080'
     parsed=urlparse(base)
     if parsed.scheme not in ('http','https') or not parsed.netloc or parsed.username or parsed.password:

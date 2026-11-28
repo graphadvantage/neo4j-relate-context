@@ -22,6 +22,7 @@ from .sources import Sources
 from .store import CaptureStore
 from .registry import registry
 from .collector import ContainerRoutes
+from .bootstrap import agent_database
 from .diagnostics import Diagnostics
 from .intent_recall import IntentRecall
 from .cowork_metrics import CoworkMetrics
@@ -180,6 +181,14 @@ def create_app(data=None, spool=None, config=None, frontend=None):
                 with recall_activity_lock:
                     activity.update(state=state,finished_at=datetime.now(timezone.utc).isoformat())
 
+    @app.post('/api/capture')
+    async def capture_ingest(body: dict):
+        from .remote_capture import ingest
+        try:
+            return await asyncio.to_thread(ingest, spool, container_routes.directory, body)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(400, str(exc)) from None
+
     @app.get("/api/sources")
     def list_sources():
         return sources.public()
@@ -215,6 +224,8 @@ def create_app(data=None, spool=None, config=None, frontend=None):
         inventory['agents'].extend(container_status)
         for route in inventory['routes']:
             if route.get('writer') == 'console':
+                if route.get('agent'):
+                    route['storage_id'] = 'console:'+str(agent_database(container_routes.directory, route['agent']))
                 status = next((a for a in container_status if a['agent'] == route.get('agent')), {})
                 route['database_state'] = status.get('state', 'pending')
                 route['persisted_offset'] = status.get('offsets', {}).get(route['connection']+'.jsonl', 0)
