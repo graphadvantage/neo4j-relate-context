@@ -91,25 +91,29 @@ flowchart TB
         Spool["Redacted capture spool"]
         Writer["Spool writer"]
         Memory["Tapped memory MCP"]
-        DesktopDB[("claude-desktop.rl")]
-        ClaudeDB[("claude-code.rl")]
-        CodexDB[("codex.rl")]
         Recall["Shared recall API"]
         UI["Topology and Cypher playground"]
-        History[("capture.rl: console history and metrics")]
+
+        subgraph Storage["Persistent Relate graphs"]
+            direction LR
+            CodexDB[("codex.rl<br/>(local memory)")]
+            ClaudeDB[("claude-code.rl<br/>(local memory)")]
+            DesktopDB[("claude-desktop.rl<br/>(local memory)")]
+            History[("capture.rl<br/>(console history and metrics)")]
+            CodexDB ~~~ ClaudeDB ~~~ DesktopDB ~~~ History
+        end
+
         Ingest --> Spool --> Writer
         Memory -->|Transport capture| Spool
-        Writer --> DesktopDB & ClaudeDB & CodexDB
-        Memory -->|record_turn / save_context| DesktopDB & ClaudeDB & CodexDB
+        Writer -->|Persist transport in agent graph and console index| Storage
+        Memory -->|record_turn / save_context in agent graph| Storage
         Memory <-->|Recall and evidence| Recall
-        Writer --> History
-        UI -->|Read topology and metrics| History
-        UI -->|Inspect local graphs| DesktopDB & ClaudeDB & CodexDB
+        UI -->|Read topology, metrics, and local graphs| Storage
     end
 
     Tap -->|Redacted copies over HTTP| Ingest
     Launcher <-->|docker compose exec -T| Memory
-    DesktopDB & ClaudeDB & CodexDB -->|Background snapshot pushes| Aura[("Shared Neo4j Aura graph")]
+    Storage -->|Agent graphs only: background snapshot pushes| Aura[("Shared Neo4j Aura Graph<br/>(enterprise memory)")]
     Aura -->|Scoped evidence| Recall
 ```
 
