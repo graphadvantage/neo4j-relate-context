@@ -51,8 +51,11 @@ def import_snapshots(seed, destination, per_agent=False):
                 with staged.open('rb') as file:
                     os.fsync(file.fileno())
                 os.link(staged, target)
-                receipt = {'database': source.name, 'state': 'imported',
-                           'sha256': checksum, 'nodes': counts[0]['nodes']}
+                # A seed is "verified" only when the manifest supplied a trusted hash
+                # that matched; copy-fidelity alone cannot vouch for the source.
+                verified = source.name in expected
+                receipt = {'database': source.name, 'state': 'imported' if verified else 'imported_unverified',
+                           'verified': verified, 'sha256': checksum, 'nodes': counts[0]['nodes']}
                 atomic_json(target.parent/(source.stem+'.import.json'), receipt)
                 receipts.append(receipt)
     return receipts

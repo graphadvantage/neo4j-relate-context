@@ -69,20 +69,31 @@ def plan(home, checkout, platform, agents=None):
     selected=set(agents or ('claude-desktop','claude-code','codex'))
     desktop=home/('AppData/Roaming/Claude' if platform=='windows' else 'Library/Application Support/Claude')/'claude_desktop_config.json'
     clients=[]
+    skipped=[]
+    # Any one existing file can be non-UTF-8 or malformed; skip that agent rather
+    # than aborting configuration for every other agent on the host. A skipped
+    # agent keeps its existing (possibly native) registration, so record it.
     for agent,path in [('claude-desktop',desktop),('claude-code',home/'.claude.json')]:
         if agent not in selected:
             continue
         if not path.exists() and not (path.parent.exists() if agent == 'claude-desktop' else (home/'.claude').exists()):
             continue
-        data=json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else {}
+        try:
+            data=json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else {}
+        except (OSError,ValueError,UnicodeDecodeError):
+            skipped.append(agent)
+            continue
         servers=data.setdefault('mcpServers',{})
         servers['relate-memory-mcp']={**servers.get('relate-memory-mcp',{}),**launcher(checkout,platform,agent)}
         changes[path]=json.dumps(data,indent=2)+'\n'
         clients.append(agent)
     codex=home/'.codex/config.toml'
     if 'codex' in selected and (codex.exists() or codex.parent.exists()):
-        changes[codex]=codex_config(codex.read_text() if codex.exists() else '',launcher(checkout,platform,'codex'))
-        clients.append('codex')
+        try:
+            changes[codex]=codex_config(codex.read_text() if codex.exists() else '',launcher(checkout,platform,'codex'))
+            clients.append('codex')
+        except (OSError,ValueError,UnicodeDecodeError):
+            skipped.append('codex')
     for agent,root,global_file in [('claude-code',home/'.claude','CLAUDE.md'),('codex',home/'.codex','AGENTS.md')]:
         if agent not in clients:
             continue
@@ -92,15 +103,33 @@ def plan(home, checkout, platform, agents=None):
         instructions=root/global_file
         if agent=='codex' and (root/'AGENTS.override.md').exists():
             instructions=root/'AGENTS.override.md'
-        changes[instructions]=instruction(instructions.read_text() if instructions.exists() else '')
+        try:
+            changes[instructions]=instruction(instructions.read_text() if instructions.exists() else '')
+        except (OSError,ValueError,UnicodeDecodeError):
+            pass
     # The existing host tap forwards to Docker; no host .rl writer is started.
-    config=home/'.relate-tap/config.json'
-    existing=json.loads(config.read_text()) if config.exists() else {}
-    existing.update({'writer':'remote','console_url':'http://127.0.0.1:'+os.environ.get('RELATE_CONSOLE_PORT','8080')})
-    if os.environ.get('RELATE_CONSOLE_TOKEN'):
-        existing['console_token']=os.environ['RELATE_CONSOLE_TOKEN']
-    changes[config]=json.dumps(existing,indent=2)+'\n'
-    return {path:text for path,text in changes.items() if not path.exists() or path.read_text(encoding='utf-8-sig')!=text},clients
+    # The writer switch is host-wide, so only flip it once every selected agent
+    # migrated: flipping it while an agent still holds a native registration would
+    # make the remote-mode guard reject that agent's native memory launcher.
+    if not skipped:
+        config=home/'.relate-tap/config.json'
+        try:
+            existing=json.loads(config.read_text()) if config.exists() else {}
+        except (OSError,ValueError):
+            existing={}
+        existing.update({'writer':'remote','console_url':'http://127.0.0.1:'+os.environ.get('RELATE_CONSOLE_PORT','8080')})
+        if os.environ.get('RELATE_CONSOLE_TOKEN'):
+            existing['console_token']=os.environ['RELATE_CONSOLE_TOKEN']
+        changes[config]=json.dumps(existing,indent=2)+'\n'
+    planned={}
+    for path,text in changes.items():
+        try:
+            unchanged=path.exists() and path.read_text(encoding='utf-8-sig')==text
+        except (OSError,UnicodeDecodeError):
+            unchanged=False
+        if not unchanged:
+            planned[path]=text
+    return planned,clients,skipped
 
 
 def apply(changes):
@@ -132,10 +161,17 @@ def main():
     parser.add_argument('--agent',action='append',choices=['claude-desktop','claude-code','codex'],help='Configure only this agent; repeat to select several')
     parser.add_argument('--apply',action='store_true')
     args=parser.parse_args()
-    changes,clients=plan(args.home,args.checkout,args.platform,args.agent)
+    changes,clients,skipped=plan(args.home,args.checkout,args.platform,args.agent)
+    # A skipped selected agent means the host-wide writer was left unchanged to keep
+    # that agent working; surface it rather than reporting a clean success.
+    if skipped and args.apply:
+        print(json.dumps({'applied':False,'clients':clients,'skipped':skipped,
+                          'error':'Could not migrate every selected agent; writer left unchanged'}))
+        raise SystemExit(1)
     backups=apply(changes) if args.apply else []
     # Never print config contents: existing files can contain credentials.
-    print(json.dumps({'applied':args.apply,'clients':clients,'files':[str(p) for p in changes],'backups':backups}))
+    print(json.dumps({'applied':args.apply,'clients':clients,'skipped':skipped,
+                      'files':[str(p) for p in changes],'backups':backups}))
 
 
 if __name__=='__main__':main()

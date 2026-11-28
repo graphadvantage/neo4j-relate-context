@@ -82,7 +82,7 @@ class AgentSetupTest(unittest.TestCase):
             config.write_text('model = "existing"\n[mcp_servers.other]\ncommand = "unchanged"\n[mcp_servers.relate-memory-mcp]\ncommand = "old"\nargs = []\n')
             claude=home/'.claude.json'; claude.write_text(json.dumps({'mcpServers':{'other':{'command':'keep'}},'preferences':{'keep':True}}))
             before=config.read_bytes()
-            changes,clients=plan(home,'/host/package','macos')
+            changes,clients,_=plan(home,'/host/package','macos')
             self.assertEqual(config.read_bytes(),before)
             self.assertIn('codex',clients)
             backups=apply(changes)
@@ -103,7 +103,7 @@ class AgentSetupTest(unittest.TestCase):
                       'env':{'NEO4J_URI':'neo4j+s://existing.example',
                              'NEO4J_READ_ONLY':'true','NEO4J_DATABASE':'existing'}}
             path.write_text(json.dumps({'mcpServers':{'existing-neo4j':existing}}))
-            changes,_=plan(home,'/host/package','macos')
+            changes,_,_=plan(home,'/host/package','macos')
             apply(changes)
             servers=json.loads(path.read_text())['mcpServers']
             self.assertEqual(servers['existing-neo4j'],existing)
@@ -116,7 +116,7 @@ class AgentSetupTest(unittest.TestCase):
             (home/'.claude.json').write_text('{"mcpServers":{}}')
             codex=home/'.codex'; codex.mkdir()
             (codex/'config.toml').write_text('')
-            changes,clients=plan(home,'/host/package','macos',['codex'])
+            changes,clients,_=plan(home,'/host/package','macos',['codex'])
             self.assertEqual(clients,['codex'])
             self.assertNotIn(home/'.claude.json',changes)
             self.assertNotIn(home/'.claude/CLAUDE.md',changes)

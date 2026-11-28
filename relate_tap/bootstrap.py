@@ -63,6 +63,17 @@ def settings():
     return json.loads(path.read_text()) if path.exists() else {}
 
 
+def writer_mode():
+    """Single source of truth for the configured capture writer (native/remote/console)."""
+    return os.environ.get('RELATE_TAP_WRITER') or settings().get('writer') or 'native'
+
+
+def aura_configured():
+    """Whether Aura replication credentials are visible to this process."""
+    return bool(os.environ.get('RELATE_TAP_AURA_CREDENTIALS')
+                or all(os.environ.get('AURA_'+key) for key in ('URI', 'USERNAME', 'PASSWORD')))
+
+
 def database_directory():
     return Path(os.environ.get('RELATE_TAP_DATABASE_DIR') or settings().get('database_dir') or tap_home()/'databases')
 
@@ -125,7 +136,7 @@ def install_skill(agent):
 
 
 def start_worker(agent, spool):
-    if os.environ.get('RELATE_TAP_WRITER', settings().get('writer')) == 'remote':
+    if writer_mode() == 'remote':
         return
     home = tap_home()
     logs = home/'logs'

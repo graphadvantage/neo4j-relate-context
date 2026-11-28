@@ -11,7 +11,7 @@ import sys
 from aura_sync import AuraSync, DEFAULT_CREDENTIALS
 from database_lock import DatabaseLock
 from memory_graph import ENTITIES, EXCHANGE, LOAD, RECALL, SESSION, clean, direct_query, exchange, save_note
-from relate_tap.bootstrap import database_for, canonical_agent, discover_project, settings, context_kind
+from relate_tap.bootstrap import database_for, canonical_agent, discover_project, settings, context_kind, writer_mode
 
 DEFAULT_DATABASE = database_for('claude-desktop')
 
@@ -226,7 +226,7 @@ def main(argv=None):
     aura.add_argument("--aura", type=Path, default=DEFAULT_CREDENTIALS)
     aura.add_argument("--no-aura", action="store_true")
     args = parser.parse_args(argv)
-    if settings().get('writer') == 'remote' and os.environ.get('RELATE_TAP_MANAGED_AURA') != '1':
+    if writer_mode() == 'remote' and os.environ.get('RELATE_TAP_MANAGED_AURA') != '1':
         parser.error('Native memory is disabled; reconnect using the Docker memory launcher')
     database = (args.database or database_for(args.agent)).resolve()
     if database.suffix != ".rl":

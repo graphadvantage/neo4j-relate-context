@@ -17,7 +17,7 @@ import uuid
 
 from .privacy import sanitize
 from .bootstrap import (atomic_json, canonical_agent, client_identity, database_for,
-                        discover_agent, discover_project, install_skill, start_worker, context_kind, settings)
+                        discover_agent, discover_project, install_skill, start_worker, context_kind, writer_mode)
 
 
 def now():
@@ -75,7 +75,7 @@ def response_details(message):
 class Recorder:
     def __init__(self, directory, name, agent=None, project=None, kind=None):
         self.remote = None
-        if os.environ.get('RELATE_TAP_WRITER', settings().get('writer', 'native')) == 'remote':
+        if writer_mode() == 'remote':
             from .remote_capture import RemoteCapture
             self.remote = RemoteCapture()
         else:
@@ -128,7 +128,7 @@ class Recorder:
                       'client_info': self.client_info, 'identity_source': 'configured' if self.override else 'mcp_client',
                       'database': database_for(self.agent).name if self.agent else None,
                       'database_path': str(database_for(self.agent)) if self.agent and not self.remote else None,
-                      'writer': 'console' if self.remote else os.environ.get('RELATE_TAP_WRITER', 'native'),
+                      'writer': 'console' if self.remote else writer_mode(),
                       'skill': skill, 'connected': True}
         self.heartbeat()
         if self.agent and self.worker_agent != self.agent and self.route['writer'] == 'native':
@@ -175,11 +175,13 @@ class Recorder:
         safe = sanitize(event)
         safe["redacted"] = event != safe
         event = safe
+        # Remote delivery is handed off without the lock so a slow or down console
+        # never stalls live MCP traffic; the remote queue persists failures itself.
+        if self.remote:
+            self.remote.post('event', event)
+            return
         data = (json.dumps(event, ensure_ascii=False) + "\n").encode()
         with self.lock:
-            if self.remote:
-                self.remote.post('event', event)
-                return
             view = memoryview(data)
             while view:
                 view = view[os.write(self.fd, view):]
@@ -233,7 +235,9 @@ class Recorder:
             self.emit("response", call_id=call, status="connection_closed", row_count=None,
                       duration_ms=(time.monotonic()-started)*1000)
         self.emit("disconnected", returncode=returncode)
-        if self.fd is not None:
+        if self.remote:
+            self.remote.close()
+        elif self.fd is not None:
             os.close(self.fd)
 
 
@@ -261,7 +265,8 @@ def main():
     try:
         recorder = Recorder(args.spool, args.name, args.agent, args.project or discover_project(), args.context_kind)
         recorder.emit("connected")
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
+        # A bad console URL (ValueError) must not take the MCP server down with it.
         print(f"relate-tap: capture unavailable ({type(exc).__name__}); forwarding continues", file=sys.stderr)
     try:
         child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=None)

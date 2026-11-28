@@ -24,8 +24,12 @@ def host_project(environ=None):
                 return key
         except (ValueError, UnicodeError):
             pass
-    identity = [env.get('RELATE_TAP_CLIENT_HOST', ''), common]
-    return 'git-local:' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    host = env.get('RELATE_TAP_CLIENT_HOST', '').strip()
+    if not host:
+        # Without a host identity, two checkouts sharing a git-dir path would hash
+        # to the same key and cross-contaminate memory; refuse an ambiguous identity.
+        return None
+    return 'git-local:' + hashlib.sha256(json.dumps([host, common]).encode()).hexdigest()
 
 
 def main():
