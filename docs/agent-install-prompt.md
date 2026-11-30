@@ -472,7 +472,7 @@ RETURN u.name AS os_user,
 ORDER BY os_user
 ```
 
-The expected account is the host's `id -un`; it is stored in `CaptureUser.name`. Each connection belongs to one `CaptureUser`. Reported hostname remains on `CaptureConnection.host`, and original hostname/runtime provenance remains in the event payload. Generated chat projects use OS username, agent, and MCP source as their scope. Confirm Aura has the unique constraint on `CaptureUser.name`; replication establishes it before publishing.
+The expected account is the host's `id -un`; it is stored in `CaptureUser.name`. Each connection belongs to one `CaptureUser`. Reported hostname remains on `CaptureConnection.host`, and the event payload retains the reported host attribution. The Docker tap does not resolve or record the container username or hostname. Verify that capture and conversation ownership fields never contain `root`; writers reject it rather than using container identity. Generated chat projects use OS username, agent, and MCP source as their scope. Confirm Aura has the unique constraint on `CaptureUser.name`; replication establishes it before publishing.
 
 Existing local graphs migrate automatically with private backups. For an existing shared Aura graph, run the packaged migration before declaring identity verification complete:
 

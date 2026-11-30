@@ -35,6 +35,8 @@ class ProjectContextTests(unittest.TestCase):
             store.persist(event)
             with self.assertRaisesRegex(ValueError,"OS username"):
                 store.persist(dict(event,username="",project="Named"))
+            with self.assertRaisesRegex(ValueError,"root cannot be"):
+                store.persist(dict(event,username="root",project="Named"))
             projects = direct_query(store.database, 'MATCH(p:ContextProject) RETURN p.name AS name,p.display_name AS display,labels(p) AS labels', {})
             self.assertEqual(len(projects), 1)
             self.assertTrue(projects[0]['name'].startswith('chat:'))

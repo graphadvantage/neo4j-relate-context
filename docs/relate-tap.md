@@ -323,7 +323,10 @@ commit acknowledgement. Credentials are never copied into the image.
 `CaptureUser` → `CaptureConnection` → `CaptureEvent` records observed activity.
 The canonical capture owner is the **Host OS User**, keyed by OS username.
 Legacy hostname-based capture nodes are retired during migration. Reported
-hostname and runtime hostname are connection/event metadata, not account identity. Generated chat
+hostname is connection metadata, not account identity. The Docker tap uses the
+forwarded host OS username and does not resolve or capture container identity.
+Capture and conversation writers reject `root` as an owner rather than falling
+back to the container account. Generated chat
 projects are scoped by OS username, agent, and MCP source. Existing local capture
 graphs migrate automatically with a private backup before changes; shared Aura
 can be migrated with

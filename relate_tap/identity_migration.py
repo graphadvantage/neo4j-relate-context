@@ -72,6 +72,8 @@ def plan(run):
     for original in originals:
         c = original['connection']
         username = str(c.get('username') or '').strip()
+        if username.casefold()=='root':
+            raise ValueError('Root ownership must be imputed before identity migration: '+c['id'])
         if not username:
             raise ValueError('Capture connection lacks OS username: '+c['id'])
         context = {**c, 'username':username}

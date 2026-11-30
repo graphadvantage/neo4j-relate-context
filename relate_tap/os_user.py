@@ -17,8 +17,12 @@ def client_username():
         forwarded = os.environ.get('RELATE_TAP_CLIENT_USERNAME', '').strip()
         if not forwarded:
             raise ValueError('Host OS username must be forwarded by the Docker launcher')
-        return forwarded
-    return os_username()
+        username = forwarded
+    else:
+        username = os_username()
+    if username.casefold() == 'root':
+        raise ValueError('root cannot be a context owner; supply the host OS username')
+    return username
 
 
 def os_user_id(username):

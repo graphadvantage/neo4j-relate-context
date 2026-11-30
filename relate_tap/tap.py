@@ -16,14 +16,13 @@ import time
 import uuid
 
 from .privacy import sanitize
-from .os_user import os_username, client_username
+from .os_user import client_username
 from .bootstrap import (atomic_json, canonical_agent, client_identity, database_for,
                         discover_agent, discover_project, install_skill, start_worker, context_kind, writer_mode)
 
 
 def now():
     return datetime.now(timezone.utc).isoformat()
-
 
 
 def query_arguments(arguments):
@@ -72,14 +71,11 @@ class Recorder:
             self.remote = RemoteCapture()
         else:
             directory.mkdir(parents=True, exist_ok=True)
-        self.runtime_host = socket.gethostname()
-        self.runtime_username = os_username()
         forwarded = os.environ.get('RELATE_TAP_MANAGED_AURA') == '1'
-        self.host = os.environ.get('RELATE_TAP_CLIENT_HOST') if forwarded else None
-        self.host = self.host or self.runtime_host
+        self.host = os.environ.get('RELATE_TAP_CLIENT_HOST', '').strip() if forwarded else socket.gethostname()
         self.username = client_username()
-        self.host_identity_source = 'client_reported' if forwarded and os.environ.get('RELATE_TAP_CLIENT_HOST') else 'os'
-        self.username_identity_source = 'client_reported' if forwarded and os.environ.get('RELATE_TAP_CLIENT_USERNAME') else 'os'
+        self.host_identity_source = ('client_reported' if self.host else 'not_reported') if forwarded else 'os'
+        self.username_identity_source = 'client_reported' if forwarded else 'os'
         self.connection = str(uuid.uuid4())
         self.path = directory / f"{self.connection}.jsonl"
         self.fd = None if self.remote else os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -113,7 +109,6 @@ class Recorder:
             skill = {'state': 'error', 'error': type(exc).__name__}
         self.route = {'connection': self.connection, 'server': self.name, 'agent': self.agent,
                       'host': self.host, 'username': self.username, 'project': self.project,
-                      'runtime_host': self.runtime_host, 'runtime_username': self.runtime_username,
                       'host_identity_source': self.host_identity_source, 'username_identity_source': self.username_identity_source,
                       'context_kind': self.context_kind,
                       'client_info': self.client_info, 'identity_source': 'configured' if self.override else 'mcp_client',
@@ -156,7 +151,6 @@ class Recorder:
         event = {"id": str(uuid.uuid4()), "kind": kind, "timestamp": now(),
                  "connection": self.connection, "server": self.name,
                  "host": self.host, "username": self.username,
-                 "runtime_host": self.runtime_host, "runtime_username": self.runtime_username,
                  "host_identity_source": self.host_identity_source, "username_identity_source": self.username_identity_source,
                  "agent": self.agent, "project": self.project,
                  "context_kind": self.context_kind,

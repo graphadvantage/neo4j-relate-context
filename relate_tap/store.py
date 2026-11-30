@@ -26,7 +26,7 @@ FOREACH (_ IN CASE WHEN c.project IS NULL OR trim(c.project)='' THEN [1] ELSE []
 FOREACH (_ IN CASE WHEN $input.project_origin='generated' THEN [1] ELSE [] END |
     SET c.project_display_name=$input.project_display_name,c.project_origin=$input.project_origin,
         c.project_kind=$input.project_kind,c.project_original=$input.project_original)
-SET c.host=$input.host,c.runtime_host=$input.runtime_host,
+SET c.host=$input.host,
     c.username_identity_source=$input.username_identity_source
 MERGE (u)-[:HAS_CONNECTION]->(c)
 MERGE (e:CaptureEvent {id: $input.id})
@@ -102,12 +102,14 @@ class CaptureStore:
         required = ("id", "kind", "timestamp", "connection", "server", "host", "username")
         if not all(isinstance(event.get(k), str) for k in required):
             raise ValueError("Invalid capture event")
+        if event["username"].strip().casefold() == "root":
+            raise ValueError("root cannot be a capture owner; impute the host OS username first")
         if not event["username"].strip():
             raise ValueError("Host OS username is required")
         if event.get("context_kind") not in (None, "Chat", "Code"):
             raise ValueError("context_kind must be Chat or Code")
         params = {k: event.get(k) for k in (
-            *required, "agent", "project", "call_id", "tool", "cypher", "query_sha256", "redacted", "database", "context_kind", "project_display_name", "project_origin", "project_kind", "project_original", "runtime_host", "username_identity_source")}
+            *required, "agent", "project", "call_id", "tool", "cypher", "query_sha256", "redacted", "database", "context_kind", "project_display_name", "project_origin", "project_kind", "project_original", "username_identity_source")}
         params.update(os_user_id=os_user_id(event["username"]), tool_id=hashlib.sha256(json.dumps([event["server"], event.get("tool")]).encode()).hexdigest(),
                       parameters=json.dumps(event.get("parameters")), payload=json.dumps(event))
         with self.graph_lock:
