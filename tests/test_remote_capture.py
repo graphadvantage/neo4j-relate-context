@@ -68,19 +68,24 @@ class RemoteCaptureTest(unittest.TestCase):
             self.assertFalse((base/'host-databases').exists())
 
 class ClientIdentityTest(unittest.TestCase):
-    def test_container_recorder_uses_client_host_and_retains_runtime_provenance(self):
+    def test_container_recorder_uses_only_forwarded_host_identity(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,{
             'RELATE_TAP_WRITER':'console','RELATE_TAP_MANAGED_AURA':'1',
             'RELATE_TAP_CLIENT_HOST':'My-MacBook.local','RELATE_TAP_CLIENT_USERNAME':'person',
-            'RELATE_TAP_HOME':folder}), patch('relate_tap.tap.socket.gethostname',return_value='container-id'):
+            'RELATE_TAP_HOME':folder}), patch('relate_tap.tap.socket.gethostname',side_effect=AssertionError('Container hostname must not be resolved')), \
+             patch('relate_tap.os_user.os_username',side_effect=AssertionError('Container username must not be resolved')):
             recorder=Recorder(Path(folder)/'spool','memory','claude-desktop')
             recorder.emit('connected')
             self.assertEqual(recorder.route['host'],'My-MacBook.local')
             self.assertEqual(recorder.route['username'],'person')
-            self.assertEqual(recorder.route['runtime_host'],'container-id')
+            self.assertNotIn('runtime_host',recorder.route)
+            self.assertNotIn('runtime_username',recorder.route)
             self.assertEqual(recorder.route['host_identity_source'],'client_reported')
             event=json.loads(recorder.path.read_text().splitlines()[0])
             self.assertEqual(event['host'],'My-MacBook.local')
+            self.assertEqual(event['username'],'person')
+            self.assertNotIn('runtime_host',event)
+            self.assertNotIn('runtime_username',event)
             recorder.close(0)
 
 

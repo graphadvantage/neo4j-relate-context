@@ -8,7 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from relate_tap.privacy import sanitize
-from relate_tap.tap import os_username, query_arguments, Recorder, response_details
+from relate_tap.os_user import os_username
+from relate_tap.tap import query_arguments, Recorder, response_details
 
 ROOT = Path(__file__).resolve().parent.parent
 STUB = '''import sys,json

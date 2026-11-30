@@ -3,8 +3,10 @@
 set -euo pipefail
 package_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 export RELATE_TAP_CLIENT_CWD="$PWD"
+# Hostname is connection metadata; id -un supplies the durable Host OS User.
 export RELATE_TAP_CLIENT_HOST="$(hostname)"
 export RELATE_TAP_CLIENT_USERNAME="$(id -un)"
+[[ -n "$RELATE_TAP_CLIENT_USERNAME" ]] || { echo "Could not resolve Host OS User" >&2; exit 1; }
 export RELATE_TAP_CLIENT_ORIGIN="$(git remote get-url origin 2>/dev/null || true)"
 export RELATE_TAP_CLIENT_GIT_DIR="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
 docker_bin="${RELATE_DOCKER_COMMAND:-docker}"

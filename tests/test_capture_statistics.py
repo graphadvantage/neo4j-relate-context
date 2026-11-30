@@ -22,7 +22,7 @@ class CaptureStatisticsTest(unittest.TestCase):
                 store.persist(event)
             store.persist(events[0])
             totals=store.statistics()['groups']
-            self.assertEqual(totals,[{'agent':'claude-desktop','project':'risk','requests':3,'cyphers':2}])
+            self.assertEqual(totals,[{'username':'user','agent':'claude-desktop','project':'risk','project_display_name':None,'requests':3,'cyphers':2}])
             self.assertEqual(len(store.snapshot()['events']),1)
             reopened=CaptureStore(store.database,root,store.state,window=1)
             self.assertEqual(reopened.statistics()['groups'],totals)

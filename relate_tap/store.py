@@ -11,23 +11,34 @@ import time
 from database_lock import DatabaseLock
 from memory_graph import direct_query
 from .bootstrap import resolved_route
+from .project_context import capture_context
+from .os_user import os_user_id
 
 EVENT = """
-MERGE (h:CaptureHost {id: $input.host_id})
-ON CREATE SET h.name = $input.host
+MERGE (u:CaptureUser {name: $input.username})
+SET u.username=$input.username,u.id=$input.os_user_id
 MERGE (c:CaptureConnection {id: $input.connection})
 ON CREATE SET c.server = $input.server, c.agent = $input.agent,
               c.project = $input.project, c.username = $input.username
 SET c.agent = coalesce($input.agent, c.agent), c.database = coalesce($input.database, c.database),
     c.context_kind = coalesce($input.context_kind, c.context_kind)
-MERGE (h)-[:HAS_CONNECTION]->(c)
+FOREACH (_ IN CASE WHEN c.project IS NULL OR trim(c.project)='' THEN [1] ELSE [] END | SET c.project=$input.project)
+FOREACH (_ IN CASE WHEN $input.project_origin='generated' THEN [1] ELSE [] END |
+    SET c.project_display_name=$input.project_display_name,c.project_origin=$input.project_origin,
+        c.project_kind=$input.project_kind,c.project_original=$input.project_original)
+SET c.host=$input.host,
+    c.username_identity_source=$input.username_identity_source
+MERGE (u)-[:HAS_CONNECTION]->(c)
 MERGE (e:CaptureEvent {id: $input.id})
 ON CREATE SET e.kind = $input.kind, e.timestamp = $input.timestamp,
               e.payload = $input.payload
 MERGE (c)-[:HAS_EVENT]->(e)
 CALL (c) {
-    WITH c WHERE $input.project IS NOT NULL
+    WITH c WHERE $input.project IS NOT NULL AND trim($input.project)<>''
     MERGE (project:ContextProject {name: $input.project})
+    FOREACH (_ IN CASE WHEN $input.project_origin='generated' THEN [1] ELSE [] END |
+        SET project.display_name=$input.project_display_name,project.origin='generated',
+            project.kind='Project',project.os_user=$input.username,project.agent=$input.agent)
     FOREACH (_ IN CASE WHEN $input.context_kind = 'Code' THEN [1] ELSE [] END | SET project:Code)
     FOREACH (_ IN CASE WHEN $input.context_kind = 'Chat' THEN [1] ELSE [] END | SET project:Chat)
     MERGE (c)-[:IN_PROJECT]->(project)
@@ -81,19 +92,25 @@ class CaptureStore:
         self.offsets = json.loads(self.state.read_text()) if self.state.exists() else {}
         if self.database.exists():
             with self.graph_lock:
+                from .identity_migration import migrate_local
+                migrate_local(self.database)
                 rows = direct_query(self.database, "MATCH (e:CaptureEvent) RETURN e.payload AS payload ORDER BY e.timestamp DESC, e.id DESC LIMIT $input.limit", {"limit": window})
-            self.events.extend(json.loads(row["payload"]) for row in reversed(rows))
+            self.events.extend(capture_context(json.loads(row["payload"])) for row in reversed(rows))
 
     def persist(self, event):
+        event = capture_context(event)
         required = ("id", "kind", "timestamp", "connection", "server", "host", "username")
         if not all(isinstance(event.get(k), str) for k in required):
             raise ValueError("Invalid capture event")
+        if event["username"].strip().casefold() == "root":
+            raise ValueError("root cannot be a capture owner; impute the host OS username first")
+        if not event["username"].strip():
+            raise ValueError("Host OS username is required")
         if event.get("context_kind") not in (None, "Chat", "Code"):
             raise ValueError("context_kind must be Chat or Code")
         params = {k: event.get(k) for k in (
-            *required, "agent", "project", "call_id", "tool", "cypher", "query_sha256", "redacted", "database", "context_kind")}
-        params.update(host_id=hashlib.sha256(event["host"].encode()).hexdigest(),
-                      tool_id=hashlib.sha256(json.dumps([event["server"], event.get("tool")]).encode()).hexdigest(),
+            *required, "agent", "project", "call_id", "tool", "cypher", "query_sha256", "redacted", "database", "context_kind", "project_display_name", "project_origin", "project_kind", "project_original", "username_identity_source")}
+        params.update(os_user_id=os_user_id(event["username"]), tool_id=hashlib.sha256(json.dumps([event["server"], event.get("tool")]).encode()).hexdigest(),
                       parameters=json.dumps(event.get("parameters")), payload=json.dumps(event))
         with self.graph_lock:
             direct_query(self.database, EVENT, params, read_only=False)
@@ -161,7 +178,7 @@ class CaptureStore:
                 with self.graph_lock:
                     groups=direct_query(self.database,'''MATCH(c:CaptureConnection)-[:HAS_EVENT]->(e:CaptureEvent {kind:'request'})
                         OPTIONAL MATCH(e)-[:SUBMITTED_QUERY]->(q:ContextQuery)
-                        RETURN c.agent AS agent,c.project AS project,
+                        RETURN c.username AS username,c.agent AS agent,c.project AS project,c.project_display_name AS project_display_name,
                           count(DISTINCT e) AS requests,count(DISTINCT q) AS cyphers''',{})
                 self.stats_cache={'groups':groups}
                 self.stats_revision=revision

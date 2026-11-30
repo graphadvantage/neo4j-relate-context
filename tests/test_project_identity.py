@@ -34,7 +34,7 @@ class ProjectIdentityTest(unittest.TestCase):
             self.assertNotEqual(*keys)
             self.assertTrue(all(k.startswith('git-local:') and tmp not in k for k in keys))
             self.assertEqual(origin_key('file://'+str(path)), origin_key(str(path)))
-            with patch('relate_tap.project_identity.socket.gethostname',return_value='other-host'):
+            with patch('relate_tap.project_identity.client_username',return_value='other-host'):
                 self.assertNotEqual(discover_project(path),keys[-1])
 
     def test_binding_is_explicit_additive_idempotent_and_rejects_ambiguous_sessions(self):

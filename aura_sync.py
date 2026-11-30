@@ -15,11 +15,12 @@ from relate_tap.bootstrap import atomic_json, tap_home
 
 from memory_graph import RELATE
 from database_lock import FileLock
+from relate_tap.aura_schema import ensure_user_schema
 
 KEYS = ("ContextProject:name", "ContextSession:id", "ContextMessage:id",
         "ContextMemory:id", "ContextNote:id", "ContextEntity:id", "ContextTurn:id",
         "ContextTool:id", "ContextQuery:id", "ContextReasoning:id", "ContextMemoryEvent:id",
-        "CaptureHost:id", "CaptureConnection:id", "CaptureEvent:id", "CaptureCall:id")
+        "CaptureUser:name", "CaptureConnection:id", "CaptureEvent:id", "CaptureCall:id")
 DEFAULT_CREDENTIALS = Path(__file__).resolve().parent / "connections/enterprise-relate-memory.txt"
 
 
@@ -32,6 +33,7 @@ class AuraSync:
         self.wake = threading.Event()
         self.status = {"state": "pending"}
         self.receipt = {}
+        self.schema_ready = False
         threading.Thread(target=self.work, daemon=True).start()
 
     def flush(self):
@@ -70,6 +72,9 @@ class AuraSync:
         mode = self.credentials.stat().st_mode
         if not stat.S_ISREG(mode) or mode & 0o077:
             raise ValueError("Aura credentials must be a private file")
+        if not getattr(self,"schema_ready",False):
+            ensure_user_schema(self.credentials)
+            self.schema_ready=True
         with tempfile.TemporaryDirectory(prefix="relate-aura-") as directory:
             snapshot = Path(directory) / "graph.rl"
             with self.graph_lock:

@@ -320,7 +320,21 @@ commit acknowledgement. Credentials are never copied into the image.
 
 ## Evidence and retention
 
-`CaptureHost` → `CaptureConnection` → `CaptureEvent` records observed activity.
+`CaptureUser` → `CaptureConnection` → `CaptureEvent` records observed activity.
+The canonical capture owner is the **Host OS User**, keyed by OS username.
+Legacy hostname-based capture nodes are retired during migration. Reported
+hostname is connection metadata, not account identity. The Docker tap uses the
+forwarded host OS username and does not resolve or capture container identity.
+Capture and conversation writers reject `root` as an owner rather than falling
+back to the container account. Generated chat
+projects are scoped by OS username, agent, and MCP source. Existing local capture
+graphs migrate automatically with a private backup before changes; shared Aura
+can be migrated with
+`docker compose exec -T console python3 -m relate_tap.identity_migration --aura --apply`.
+Update each installation to
+avoid older writers recreating hostname-based nodes. Aura replication establishes
+a unique constraint on `CaptureUser.name` before publishing; native replication
+requires the `console` dependency extra for this schema check.
 `CaptureCall` correlates request/response events across matching JSON-RPC IDs.
 Every wrapped connection has a distinct UUID. Requests link to `ContextTool`;
 recognized Cypher links to `ContextQuery` with its submitted text, parameters,

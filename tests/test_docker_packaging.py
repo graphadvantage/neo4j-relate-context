@@ -40,13 +40,14 @@ class DockerPackagingTest(unittest.TestCase):
 
     def test_host_origin_and_no_origin_keep_canonical_identity(self):
         env={'RELATE_TAP_CLIENT_ORIGIN':'git@github.com:GraphAdvantage/Repo.git',
-             'RELATE_TAP_CLIENT_GIT_DIR':'/host/repo/.git','RELATE_TAP_CLIENT_HOST':'host-a'}
+             'RELATE_TAP_CLIENT_GIT_DIR':'/host/repo/.git','RELATE_TAP_CLIENT_HOST':'host-a','RELATE_TAP_CLIENT_USERNAME':'person'}
         self.assertEqual(host_project(env),'git:github.com/graphadvantage/repo')
         env.pop('RELATE_TAP_CLIENT_ORIGIN')
         first = host_project(env)
         self.assertTrue(first.startswith('git-local:'))
         self.assertEqual(first,host_project(env))
-        self.assertNotEqual(first,host_project({**env,'RELATE_TAP_CLIENT_HOST':'host-b'}))
+        self.assertEqual(first,host_project({**env,'RELATE_TAP_CLIENT_HOST':'host-b'}))
+        self.assertNotEqual(first,host_project({**env,'RELATE_TAP_CLIENT_USERNAME':'other'}))
         self.assertIsNone(host_project({}))
 
     def test_each_agent_has_its_own_volume_directory_and_inventory(self):

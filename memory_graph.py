@@ -6,10 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
-try:
-    import pwd
-except ImportError:
-    pwd = None
+from relate_tap.os_user import client_username
 import re
 import shutil
 import subprocess
@@ -364,7 +361,7 @@ def exchange(project, source, args):
     if any(field in args for field in REASONING_FIELDS):
         fingerprint_parts.append(reasoning)
     return {"project": project, "source": source, "session": session, "key": key, "context_kind": work_kind,
-            "username": pwd.getpwuid(os.getuid()).pw_name if pwd else __import__('getpass').getuser(),
+            "username": client_username(),
             "turn_key": turn_key, "fingerprint": digest(fingerprint_parts), "reasoning": reasoning,
             "timestamp": datetime.now(timezone.utc).isoformat(), "messages": messages,
             "tools": tool_records(project, source, messages),
@@ -421,11 +418,13 @@ def tool_records(project, source, messages):
     return records
 
 
-def direct_query(database, statement, parameters, *, read_only=True):
+def direct_query(database, statement, parameters, *, read_only=True, max_rows=None):
     with tempfile.TemporaryDirectory(prefix='relate-params-') as directory:
         params = Path(directory)/'input.json'
         params.write_text(json.dumps(parameters), encoding='utf-8')
         command = [RELATE, "query", "--database", str(database), "--mode", "envelope"]
+        if max_rows is not None:
+            command.extend(["--max-rows",str(max_rows)])
         if read_only:
             command.append("--read-only")
         command.extend(["--fetch-params", f"input={params}", statement])
@@ -453,7 +452,7 @@ def save_note(run, project, source, note, git_commit=None):
         raise ValueError("Expected a JSON object with title and body")
     payload = {
         "project": project, "source": source,
-        "username": pwd.getpwuid(os.getuid()).pw_name if pwd else __import__('getpass').getuser(),
+        "username": client_username(),
         "title": clean(note.get("title"), 160, "title"),
         "body": clean(note.get("body"), 4000, "body"), "git_commit": git_commit,
     }

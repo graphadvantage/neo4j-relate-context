@@ -25,9 +25,10 @@ class PushActivityTest(unittest.TestCase):
                     receipt=json.loads((base/'spool/codex.push.json').read_text())
                     observed.append(receipt['state'])
                 return type('Result',(),{'stdout':json.dumps({'entities':[]})})()
-            with patch.dict(os.environ,{'RELATE_TAP_SPOOL':str(base/'spool')}), patch('aura_sync.subprocess.run',side_effect=command) as run:
+            with patch.dict(os.environ,{'RELATE_TAP_SPOOL':str(base/'spool')}), patch('aura_sync.ensure_user_schema') as schema, patch('aura_sync.subprocess.run',side_effect=command) as run:
                 fingerprint=sync._push(None)
                 self.assertEqual(observed,['pushing'])
+                schema.assert_called_once_with(sync.credentials)
                 receipt=json.loads((base/'spool/codex.push.json').read_text())
                 self.assertEqual(receipt['state'],'synced')
                 self.assertIn('last_pushed_at',receipt)
@@ -39,3 +40,16 @@ class PushActivityTest(unittest.TestCase):
 
 
 if __name__=='__main__': unittest.main()
+
+
+class UserConstraintTest(unittest.TestCase):
+    def test_schema_failure_blocks_replication(self):
+        with tempfile.TemporaryDirectory() as folder:
+            credentials=Path(folder)/'aura.env'
+            credentials.write_text('fixture'); credentials.chmod(0o600)
+            sync=AuraSync.__new__(AuraSync)
+            sync.credentials=credentials
+            with patch('aura_sync.ensure_user_schema',side_effect=ValueError('migration required')), \
+                 patch('aura_sync.subprocess.run') as run:
+                with self.assertRaisesRegex(ValueError,'migration required'): sync._push(None)
+                run.assert_not_called()

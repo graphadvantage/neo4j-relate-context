@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { topologyView, topologyGraph } from '../src/topology-model.ts';
+import { topologyView, topologyGraph, projectOptions } from '../src/topology-model.ts';
 
 const now=Date.now();
 const route={connection:'current',server:'neo4j-mcp-wam',agent:'claude-desktop',host:'laptop',username:'user',database:'claude-desktop.rl',last_seen:new Date(now).toISOString(),active:true,identity_source:'mcp_client',persisted_offset:100,database_state:'ready',replication:{state:'disabled'}};
@@ -78,9 +78,10 @@ test('repository paths originate at the host and pass through agent then reposit
 
 
 test('Desktop inserts one project per named MCP source and animates only the active path',()=>{
- const other={...route,connection:'risk',server:'counterparty-risk'};
+ const stored={...route,project:'chat:host:desktop:wam',project_display_name:'neo4j-mcp-wam',project_kind:'Project'};
+ const other={...route,connection:'risk',server:'counterparty-risk',project:'chat:host:desktop:risk',project_display_name:'counterparty-risk',project_kind:'Project'};
  const request={...current,call_id:'desktop-call',timestamp:new Date(now).toISOString()};
- const view=topologyView({...snapshot,routes:[route,other],events:[request]},false,'','',now);
+ const view=topologyView({...snapshot,routes:[stored,other],events:[request]},false,'','',now);
  const graph=topologyGraph(view.records,snapshot.enterprise,'disabled',now);
  const projects=graph.boxes.filter(n=>n.kind==='project');
  assert.deepEqual(projects.map(n=>n.title).sort(),['counterparty-risk','neo4j-mcp-wam']);
@@ -91,7 +92,7 @@ test('Desktop inserts one project per named MCP source and animates only the act
   assert.equal(!!path.active,project.title==='neo4j-mcp-wam');
  }
  assert(!graph.edges.some(e=>e.sources[0].startsWith('agent:') && e.targets[0].startsWith('server:')));
- assert.equal(route.project,undefined); // Display fallback does not change captured attribution.
+ assert.equal(stored.project,'chat:host:desktop:wam'); // Labels preserve stored identity.
 });
 
 test('Desktop prefers supplied project context over the MCP server name',()=>{
@@ -257,7 +258,7 @@ test('intent totals count distinct saved intents with originating agent and proj
  assert.equal(savedUserIntentCount(fixture,'claude-code','shared'),2);
  assert.equal(savedUserIntentCount(fixture,'claude-desktop','wam'),5);
  assert.equal(savedUserIntentCount(fixture,'codex','wam'),0);
- assert.equal(savedUserIntentCount(fixture,'Unspecified','Unspecified'),1);
+ assert.equal(savedUserIntentCount(fixture,'Unspecified','Unspecified'),0);
  assert.equal(savedUserIntentCount({...fixture,intent_stats:{state:'unavailable',groups:[]}},'',''),null);
 });
 
@@ -276,11 +277,66 @@ test('the same shared volume has one database node even across client hosts',()=
  const one={...route,connection:'one',host:'host-a',storage_id:'console:shared-desktop'};
  const two={...one,connection:'two',host:'host-b'};
  const graph=topologyGraph(topologyView({...snapshot,routes:[one,two],events:[]},false,'','',now).records,snapshot.enterprise,'disabled',now);
- assert.equal(graph.boxes.filter(n=>n.kind==='host').length,2);
- assert.equal(graph.boxes.filter(n=>n.kind==='agent').length,2);
+ assert.equal(graph.boxes.filter(n=>n.kind==='host').length,1);
+ assert.equal(graph.boxes.filter(n=>n.kind==='agent').length,1);
  assert.equal(graph.boxes.filter(n=>n.kind==='store').length,1);
  // Native databases with only the same basename remain distinct.
  delete one.storage_id; delete two.storage_id;
  const native=topologyGraph(topologyView({...snapshot,routes:[one,two],events:[]},false,'','',now).records,snapshot.enterprise,'disabled',now);
  assert.equal(native.boxes.filter(n=>n.kind==='store').length,2);
+});
+
+test('Aura topology retains recorded remote connections without claiming live heartbeat',()=>{
+ const remote={...route,host:'kumar.local',username:'kumarss',connection:'remote',active:false,
+   last_seen:new Date(now-86400000).toISOString(),database_state:'recorded',storage_id:'aura:kumar:codex.rl',
+   replication:{state:'recorded'}};
+ const view=topologyView({...snapshot,origin:'aura',routes:[remote],events:[]},false,'','',now);
+ assert.equal(view.records.length,1);
+ assert.equal(view.records[0].host,'kumar.local');
+ const graph=topologyGraph(view.records,snapshot.enterprise,'recorded',now);
+ assert(graph.boxes.some(b=>b.id==='os-user:kumarss'));
+ assert(graph.boxes.some(b=>b.kind==='store' && b.subtitle==='Relate · recorded in Aura'));
+ assert(!graph.edges.some(e=>e.active));
+ assert(graph.edges.some(e=>e.targets[0]==='aura' && !e.disabled));
+});
+
+test('all-host Aura topology keeps host and database identities separate',()=>{
+ const a={...route,host:'same.local',username:'alice',storage_id:'aura:id-a:codex.rl'};
+ const b={...a,host:'SAME',username:'bob',connection:'remote-b',storage_id:'aura:id-b:codex.rl'};
+ const view=topologyView({...snapshot,origin:'aura',routes:[a,b],events:[]},false,'','',now);
+ const graph=topologyGraph(view.records,snapshot.enterprise,'recorded',now);
+ assert.equal(graph.boxes.filter(b=>b.kind==='host').length,2);
+ assert.equal(graph.boxes.filter(b=>b.kind==='store').length,2);
+});
+
+
+test('project choices use stored identities and display names without a missing-value option',()=>{
+ const rows=[{...route,project:'chat:one',project_display_name:'General chat'},
+  {...route,project:'chat:two',project_display_name:'General chat',host:'other'},
+  {...route,project:'git:github.com/team/repo',agent:'codex'},
+  {...route,project:''},{...route,project:'  '},{...route}];
+ const fixture={...snapshot,routes:rows,events:[{...current,project:'archived'}]};
+ const options=projectOptions(fixture,false,'');
+ assert.equal(options.length,3);
+ assert.deepEqual(options.filter(o=>o.value.startsWith('chat:')).map(o=>o.label),
+  ['General chat · user / claude-desktop · chat:one','General chat · user / claude-desktop · chat:two']);
+ assert.deepEqual(projectOptions(fixture,false,'codex').map(o=>o.value),['git:github.com/team/repo']);
+ assert.deepEqual(projectOptions(fixture,true,''),[{value:'archived',label:'archived'}]);
+ assert.deepEqual(projectOptions({...fixture,routes:[]},false,''),[]);
+});
+
+test('Desktop can display a stored Git repository as a peer of Project',()=>{
+ const graph=topologyGraph([{...current,agent:'claude-desktop',project:'git:github.com/team/repo'}],null,'disabled');
+ const project=graph.boxes.find(n=>n.kind==='project');
+ assert.equal(project.title,'repo');assert.equal(project.subtitle,'Git · github.com/team');
+});
+
+
+test('a generated source and an existing named project remain distinguishable on the same agent',()=>{
+ const fixture={...snapshot,routes:[{...route,project:'neo4j-mcp-wam'},
+  {...route,project:'chat:source',project_display_name:'neo4j-mcp-wam',project_origin:'generated'}]};
+ const options=projectOptions(fixture,false,'');
+ assert.equal(options.length,2);
+ assert.notEqual(options[0].label,options[1].label);
+ assert.deepEqual(new Set(options.map(o=>o.value)),new Set(['neo4j-mcp-wam','chat:source']));
 });

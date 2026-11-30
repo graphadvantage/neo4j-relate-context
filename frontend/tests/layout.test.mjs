@@ -8,7 +8,7 @@ test('ELK orders whole routes as Codex, Claude Code, then Claude Desktop',async(
  const records=['codex','claude-desktop','claude-code'].flatMap(agent=>
   (agent==='claude-desktop' ? ['risk','fraud','robot-twin'] : ['relate-memory-mcp']).map(server=>({
    id:agent+server,kind:'route',timestamp:new Date().toISOString(),connection:agent+server,
-   host:'laptop',username:'user',agent,project:agent==='claude-desktop' ? undefined : agent+'-repository',
+   host:'laptop',username:'user',agent,project:agent==='claude-desktop' ? 'chat:'+agent+':'+server : agent+'-repository',
    server,database:agent+'.rl',identity_source:'mcp_client',database_state:'ready',
   })));
  const diagram=topologyGraph(records,{name:'enterprise-relate-memory',kind:'aura'},'disabled');
@@ -126,4 +126,35 @@ test('recall padding expands only band gaps and preserves ordinary source-row sp
    if(position.y===other.y) assert.equal(padded.positions.get(id).y,padded.positions.get(otherId).y);
   }
  }
+});
+
+
+test('project rows follow visible names A–Z rather than generated identity hashes',async()=>{
+ const names=['robot-twin','neo4j-mcp-wam','neo4j-mcp-fraud','counterparty-risk','automotive-supplier-risk'];
+ const records=names.map((name,index)=>({
+  id:name,kind:'route',timestamp:'2026-11-30',connection:name,host:'laptop',username:'user',
+  agent:'claude-desktop',server:name,project:'chat:host:desktop:mcp:'+index,
+  project_display_name:name,project_kind:'Project',database:'claude-desktop.rl'
+ }));
+ const graph=topologyGraph(records,null,'disabled');
+ for(const reverse of [false,true]) {
+  const result=await new ELK().layout(topologyLayoutInput(
+   reverse ? [...graph.boxes].reverse() : graph.boxes,
+   reverse ? [...graph.edges].reverse() : graph.edges));
+  const positions=new Map(result.children.map(n=>[n.id,n.y]));
+  const projects=graph.boxes.filter(b=>b.kind==='project').sort((a,b)=>positions.get(a.id)-positions.get(b.id));
+  assert.deepEqual(projects.map(p=>p.title),[...names].sort());
+ }
+});
+
+test('repository rows sort by repository title before Git host and owner',async()=>{
+ const scopes=['git:github.com/aaa/zebra','git:github.com/zzz/alpha','git:github.com/team/middle'];
+ const records=scopes.map(project=>({id:project,kind:'route',timestamp:'2026-11-30',
+  connection:project,host:'laptop',username:'user',agent:'codex',server:'memory',project,
+  database:'codex.rl',context_kind:'Code'}));
+ const graph=topologyGraph(records,null,'disabled');
+ const result=await new ELK().layout(topologyLayoutInput(graph.boxes,graph.edges));
+ const positions=new Map(result.children.map(n=>[n.id,n.y]));
+ const projects=graph.boxes.filter(b=>b.kind==='project').sort((a,b)=>positions.get(a.id)-positions.get(b.id));
+ assert.deepEqual(projects.map(p=>p.title),['alpha','middle','zebra']);
 });

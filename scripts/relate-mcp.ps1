@@ -2,8 +2,10 @@
 $ErrorActionPreference = 'Stop'
 $packageDir = Split-Path -Parent $PSScriptRoot
 $env:RELATE_TAP_CLIENT_CWD = (Get-Location).Path
+# Hostname is connection metadata; UserName supplies the durable Host OS User.
 $env:RELATE_TAP_CLIENT_HOST = [System.Net.Dns]::GetHostName()
 $env:RELATE_TAP_CLIENT_USERNAME = [Environment]::UserName
+if ([string]::IsNullOrWhiteSpace($env:RELATE_TAP_CLIENT_USERNAME)) { throw "Could not resolve Host OS User" }
 $env:RELATE_TAP_CLIENT_ORIGIN = ''
 $env:RELATE_TAP_CLIENT_GIT_DIR = ''
 if (Get-Command git -ErrorAction SilentlyContinue) {

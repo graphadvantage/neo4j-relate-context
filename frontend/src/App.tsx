@@ -17,6 +17,7 @@ const sourceKey=(s:Source)=>s.id==='enterprise-relate-memory'||s.id==='capture'?
 const sourceRank=(s:Source)=>s.id==='capture'?Number.MAX_SAFE_INTEGER:sourceOrder.includes(sourceKey(s))?sourceOrder.indexOf(sourceKey(s)):sourceOrder.length;
 export function App() {
   const [tab, setTab] = useState('topology');
+  const [osUser, setOsUser] = useState('local');
   const [snapshot, setSnapshot] = useState<Snapshot>({ events: [], errors: [], window: 1000, replication: { state: 'disabled' } });
   const [live, setLive] = useState(false);
   const [sources, setSources] = useState<Source[]>([]);
@@ -33,14 +34,17 @@ export function App() {
     const refresh = () => fetch('/api/sources').then(async r => { if (!r.ok) throw Error('Cannot load sources'); const inventory:Source[]=await r.json(); setSources(inventory.sort((a,b)=>sourceRank(a)-sourceRank(b)||a.name.localeCompare(b.name))); }).catch(e => {setError(e.message); reportConsoleError('Source inventory', e.message);});
     void refresh();
     const timer = window.setInterval(refresh, 5000);
-    const feed = new EventSource('/api/events');
+    setLive(false);
+    let canceled = false;
+    const feed = new EventSource('/api/events?os_user='+encodeURIComponent(osUser));
     feed.onmessage = e => {
+      if(canceled) return;
       try {setSnapshot(JSON.parse(e.data));setLive(true);void flushConsoleErrors();}
       catch {reportConsoleError('Live topology', 'Invalid event-stream snapshot');}
     };
     feed.onerror = () => {setLive(false);reportConsoleError('Live topology', 'Collector connection interrupted; reconnecting.');};
-    return () => { feed.close(); window.clearInterval(timer); };
-  }, []);
+    return () => { canceled = true; feed.close(); window.clearInterval(timer); };
+  }, [osUser]);
   useEffect(()=>{
     const selected=sources.find(s=>s.id===source);
     if(selected) {engine.source=source;engine.kind=selected.kind;}
@@ -70,7 +74,7 @@ export function App() {
   return <div className="console">
     <header><a className="brand" href="/">relatedb.ai<span> / enterprise memory</span></a><span className={'live ' + (live ? 'online' : '')}><i/>{live ? 'Collector connected' : 'Reconnecting to collector'}</span></header>
     <nav aria-label="Console views"><button aria-selected={tab === 'topology'} onClick={() => setTab('topology')}>01 <span>Live topology</span></button><button aria-selected={tab === 'playground'} onClick={() => setTab('playground')}>02 <span>Playground</span></button><span className="nav-note">MCP → Relate → Aura</span></nav>
-    {tab === 'topology' ? <Topology snapshot={snapshot} /> : <main className="playground">
+    {tab === 'topology' ? <Topology key={osUser} snapshot={snapshot} osUser={osUser} onOSUserChange={value=>{setOsUser(value);setSnapshot(previous=>({events:[],errors:[],window:1000,replication:{state:'loading'},origin:value==='local' ? 'local' : 'aura',os_user_status:'loading',selected_os_user:value,os_users:previous.os_users,local_os_user_id:previous.local_os_user_id}));}} /> : <main className="playground">
       <div className="section-heading"><div><div className="eyebrow">EXPLORE THE CAPTURE</div><h1>Query your context.</h1><p>Relate playground · persistent local graphs and enterprise Aura.</p></div>
       <label>Source<select aria-label="Database source" value={source} onChange={e => changeSource(e.target.value)}>{sources.map(s => <option key={s.id} value={s.id}>{sourceNames[sourceKey(s)] ?? s.name} • {s.kind}</option>)}</select></label></div>
       <div className="query-presets">{defaultQueries.map(preset => <button key={preset.name} onClick={() => setQuery(preset.query)}>{preset.name}</button>)}<span>Read only · one statement · 1,000 records maximum</span></div>

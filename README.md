@@ -74,13 +74,19 @@ The host runs the agents, domain MCP servers, and their stdio taps. Docker owns
 the persisted spool, memory MCP processes, per-agent Relate databases, shared
 recall API, and live console. Aura holds replicated enterprise memory.
 
+Capture ownership is keyed by OS username: `CaptureUser` → `CaptureConnection`
+→ `CaptureEvent`. The console calls this **Host OS User**. Reported hostnames
+remain connection metadata; changes to them do not create a new user identity.
+
 ```mermaid
 flowchart TB
-    subgraph Host["Host"]
+    subgraph Machine["Agent machine"]
+        User["Host OS User<br/>CaptureUser · OS username"]
         Agents["Claude Desktop / Claude Code / Codex"]
         Tap["Stdio tap"]
         Domain["Existing domain MCP server"]
-        Launcher["Memory stdio launcher"]
+        Launcher["Memory stdio launcher<br/>Forwards OS username"]
+        User -->|OS account| Agents
         Agents <-->|MCP| Tap
         Tap <-->|MCP| Domain
         Agents <-->|MCP| Launcher
@@ -118,6 +124,9 @@ flowchart TB
 ```
 
 ## Installation
+
+For an agent-assisted macOS installation, give Claude Code or Codex the
+[complete installer prompt](docs/agent-install-prompt.md).
 
 The tap and `neo4j-mcp` are installed locally. Docker hosts Relate, the memory
 service, console, and `.rl` databases, with one volume per database.
@@ -513,6 +522,11 @@ supersede a memory while retaining its evidence. See
 
 Open the console at [http://localhost:8080/](http://localhost:8080/).
 
+The **Host OS User** selector defaults to your local OS account. Choose another
+account or **All OS users** to inspect replicated topologies from Aura. Hostnames
+remain connection metadata, so network name changes do not split an account.
+Remote views show recorded connections; live heartbeat and replication status remain local.
+
 The [console](http://localhost:8080/) shows capture and recall routes, replication
 status, saved totals, and a Cypher playground for inspecting local graphs.
 Green paths show capture activity; cyan paths show recall.
@@ -602,3 +616,54 @@ server. Omit `source_agent` to recall work from all agents:
 
 Pass this to `recall_context`. Expand a returned turn with `get_evidence`, or a
 session with `get_session`, using `context_kind: "Code"`.
+
+### Truncating context
+
+These commands delete saved context. Back up anything you need first. Quit the
+agent/MCP clients and stop capture on every participating installation before
+clearing Aura, so another replica cannot republish its history.
+
+From the repository root, clear the four Docker Relate graphs and capture queues.
+Repeat this local reset on each installation:
+
+```bash
+docker compose stop console
+
+# Discard host-side capture deliveries waiting to be forwarded.
+context_forward_spool="${RELATE_TAP_HOME:-$HOME/.relate-tap}/forward-spool"
+if [ -d "$context_forward_spool" ]; then
+  find "$context_forward_spool" -maxdepth 1 -type f \
+    \( -name '*.pending.jsonl' -o -name '*.inflight.jsonl' \) -delete
+fi
+
+# Run without starting the console, collectors, or seed importer.
+docker compose run --rm --no-deps --entrypoint relate-start console sh -eu -c '
+  for database in \
+    /data/capture.rl \
+    /data/agents/codex/codex.rl \
+    /data/agents/claude-code/claude-code.rl \
+    /data/agents/claude-desktop/claude-desktop.rl
+  do
+    if [ -f "$database" ]; then
+      relate query --database "$database" "MATCH (n) DETACH DELETE n"
+    fi
+  done
+  find /spool -maxdepth 1 -type f -delete
+  rm -f /data/offsets.json /data/agents/*/*.offsets.json
+'
+```
+
+In the shared Aura database, run this Cypher through Neo4j Query or another
+write-enabled connection. It deletes all nodes and relationships in that
+database while retaining indexes and constraints:
+
+```cypher
+MATCH (n) DETACH DELETE n
+```
+
+After all local stores and Aura have been cleared, restart each console, then
+reconnect the clients. Skip the seed importer to avoid restoring old snapshots:
+
+```bash
+docker compose up -d --no-deps console
+```
