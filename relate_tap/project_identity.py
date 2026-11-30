@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import socket
+from .os_user import os_username
 import subprocess
 from urllib.parse import unquote, urlsplit
 
@@ -13,7 +13,7 @@ PROJECT_LIMIT = 512
 
 def local_key(path):
     # Do not publish private filesystem paths as enterprise project names.
-    identity = [socket.gethostname(), str(Path(path).resolve())]
+    identity = [os_username(), str(Path(path).resolve())]
     return 'git-local:' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 

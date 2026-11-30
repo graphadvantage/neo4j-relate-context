@@ -16,3 +16,5 @@
 
 .flow-line.recall{stroke:#00ffff;opacity:.28}.flow-line.recall.hot{stroke:#00ffff;opacity:1;stroke-width:2}.flow-particle.recall{filter:drop-shadow(0 0 4px #00ffff) drop-shadow(0 0 8px #00ffff)}.recall-label{fill:#00ffff;font-size:9px;opacity:.8;pointer-events:none}
 .topology-column-headers text{fill:#c4d5df;font-size:14px;font-weight:650;letter-spacing:1.2px}.topology-column-headers line{stroke:#30434f;stroke-width:1}
+
+.filters{flex-wrap:wrap}.filters label{flex:1 1 160px}

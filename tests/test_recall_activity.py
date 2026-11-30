@@ -34,11 +34,12 @@ class RecallActivityTest(unittest.TestCase):
         response=type('Response',(),{'__enter__':lambda self:self,'__exit__':lambda *args:None,
                                     'read':lambda self:b'{"state":"ready"}'})()
         with patch('relate_tap.recall_client.settings',return_value={}), \
+             patch('relate_tap.recall_client.client_username',return_value='person'), \
              patch('relate_tap.recall_client.socket.gethostname',return_value='laptop'), \
              patch('relate_tap.recall_client.urlopen',return_value=response) as urlopen:
             request('query',{'project':'repo','mcp_source_id':'risk','query_id':'query'},agent='codex')
         body=json.loads(urlopen.call_args.args[0].data)
-        self.assertEqual(body['_client'],{'agent':'codex','host':'laptop'})
+        self.assertEqual(body['_client'],{'agent':'codex','host':'laptop','username':'person'})
 
 
 if __name__=='__main__':

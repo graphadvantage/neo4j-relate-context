@@ -16,6 +16,7 @@ import time
 import uuid
 
 from .privacy import sanitize
+from .os_user import os_username, client_username
 from .bootstrap import (atomic_json, canonical_agent, client_identity, database_for,
                         discover_agent, discover_project, install_skill, start_worker, context_kind, writer_mode)
 
@@ -23,15 +24,6 @@ from .bootstrap import (atomic_json, canonical_agent, client_identity, database_
 def now():
     return datetime.now(timezone.utc).isoformat()
 
-
-def os_username():
-    # USER/LOGNAME can be inherited from a launcher and differ from the OS account.
-    try:
-        import pwd
-        return pwd.getpwuid(os.getuid()).pw_name
-    except ImportError:
-        import getpass
-        return getpass.getuser()
 
 
 def query_arguments(arguments):
@@ -85,8 +77,7 @@ class Recorder:
         forwarded = os.environ.get('RELATE_TAP_MANAGED_AURA') == '1'
         self.host = os.environ.get('RELATE_TAP_CLIENT_HOST') if forwarded else None
         self.host = self.host or self.runtime_host
-        self.username = os.environ.get('RELATE_TAP_CLIENT_USERNAME') if forwarded else None
-        self.username = self.username or self.runtime_username
+        self.username = client_username()
         self.host_identity_source = 'client_reported' if forwarded and os.environ.get('RELATE_TAP_CLIENT_HOST') else 'os'
         self.username_identity_source = 'client_reported' if forwarded and os.environ.get('RELATE_TAP_CLIENT_USERNAME') else 'os'
         self.connection = str(uuid.uuid4())

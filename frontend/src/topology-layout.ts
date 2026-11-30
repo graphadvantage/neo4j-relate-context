@@ -20,7 +20,11 @@ export function topologyLayoutInput(boxes: Box[], edges: Edge[]) {
       }
     }
   }
-  const children=[...boxes].sort((a,b)=>priority(a.id)-priority(b.id) || a.id.localeCompare(b.id));
+  // IDs contain scope hashes and Git owners; order the visible names instead.
+  const children=[...boxes].sort((a,b)=>priority(a.id)-priority(b.id)
+    || a.kind.localeCompare(b.kind)
+    || a.title.localeCompare(b.title,undefined,{numeric:true,sensitivity:'base'})
+    || a.id.localeCompare(b.id));
   const edgePriority=(edge: Edge)=>edge.actor ? priority(edge.actor) : Math.min(...[...edge.sources,...edge.targets].map(priority));
   const orderedEdges=[...edges].sort((a,b)=>edgePriority(a)-edgePriority(b) || a.id.localeCompare(b.id));
   return {

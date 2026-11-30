@@ -3,6 +3,7 @@ from datetime import datetime
 import json
 import time
 from .bootstrap import resolved_route
+from .project_context import capture_context
 
 
 def registry(spool):
@@ -24,7 +25,7 @@ def registry(spool):
             pass
     for path in sorted(spool.glob('*.route.json')):
         try:
-            route = resolved_route(json.loads(path.read_text()))
+            route = capture_context(resolved_route(json.loads(path.read_text())))
             seen = datetime.fromisoformat(route['last_seen']).timestamp()
             route['active'] = bool(route.get('connected') and time.time()-seen < 20)
             receipt = agents.get(route.get('agent'), {})

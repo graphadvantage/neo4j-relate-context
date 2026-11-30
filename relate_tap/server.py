@@ -26,6 +26,7 @@ from .bootstrap import agent_database
 from .diagnostics import Diagnostics
 from .intent_recall import IntentRecall
 from .cowork_metrics import CoworkMetrics
+from .os_user_topology import OSUserTopology
 from memory_graph import RELATE, direct_query
 
 
@@ -41,6 +42,7 @@ def create_app(data=None, spool=None, config=None, frontend=None):
     sync = None
     recall = IntentRecall(sources)
     cowork_metrics = CoworkMetrics(store.database,store.graph_lock)
+    os_user_topology = OSUserTopology(sources)
     diagnostics = Diagnostics(data)
     stop = asyncio.Event()
     recall_activity = deque(maxlen=100)
@@ -90,6 +92,14 @@ def create_app(data=None, spool=None, config=None, frontend=None):
             except asyncio.TimeoutError:
                 pass
 
+    async def refresh_users():
+        while not stop.is_set():
+            await asyncio.to_thread(os_user_topology.refresh)
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=10)
+            except asyncio.TimeoutError:
+                pass
+
     @asynccontextmanager
     async def lifespan(app):
         nonlocal sync
@@ -116,12 +126,14 @@ def create_app(data=None, spool=None, config=None, frontend=None):
             sync = AuraSync(store.database, Path(credentials), store.graph_lock)
         task = asyncio.create_task(collect())
         promotion = asyncio.create_task(promote_intents())
+        users = asyncio.create_task(refresh_users())
         try:
             yield
         finally:
             stop.set()
             await task
             await promotion
+            await users
             recall.close()
             sources.close()
             owner.close()
@@ -130,6 +142,7 @@ def create_app(data=None, spool=None, config=None, frontend=None):
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.environ.get(
         "RELATE_CONSOLE_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1],testserver").split(","))
     app.state.store = store
+    app.state.os_user_topology = os_user_topology
 
     @app.middleware("http")
     async def access(request, call_next):
@@ -158,6 +171,7 @@ def create_app(data=None, spool=None, config=None, frontend=None):
         if operation in tools and isinstance(client,dict) and all(
             isinstance(client.get(k),str) and 0<len(client[k])<=200 for k in ('agent','host')):
             activity={'id':str(uuid.uuid4()),'agent':client['agent'],'host':client['host'],
+                'username':client.get('username') if isinstance(client.get('username'),str) else None,
                 'project':body.get('project'),'tool':tools[operation],
                 'started_at':datetime.now(timezone.utc).isoformat(),'state':'running'}
             with recall_activity_lock:
@@ -218,7 +232,7 @@ def create_app(data=None, spool=None, config=None, frontend=None):
         return diagnostics.report(body.source, body.error)
 
     @app.get("/api/topology")
-    def topology():
+    def topology(os_user: str = "local"):
         inventory = registry(spool)
         container_status = container_routes.statuses()
         inventory['agents'].extend(container_status)
@@ -248,19 +262,20 @@ def create_app(data=None, spool=None, config=None, frontend=None):
         except Exception as exc:
             diagnostics.report('Cowork recall hits','Stored totals unavailable ('+type(exc).__name__+').')
             cowork_stats={'state':'unavailable','groups':[]}
-        return {**snapshot, 'errors': errors, 'error_history': diagnostics.snapshot(), **inventory, 'enterprise': enterprise,
+        result = {**snapshot, 'errors': errors, 'error_history': diagnostics.snapshot(), **inventory, 'enterprise': enterprise,
                 'recalls':recall_receipts(),'stats':stats,'intent_stats':recall.intent_stats,'cowork_stats':cowork_stats,
                 "replication": dict(sync.status) if sync else {"state": state}}
+        return os_user_topology.view(result, os_user)
 
     @app.get("/api/events")
-    async def events(request: Request):
+    async def events(request: Request, os_user: str = "local"):
         async def stream():
             previous = None
             while not await request.is_disconnected():
-                snapshot = topology()
+                snapshot = topology(os_user)
                 # Full bounded snapshots make reconnects safe without per-browser cursors.
                 current = json.dumps([snapshot["revision"], snapshot["errors"], snapshot["replication"],
-                                      snapshot['routes'], snapshot['agents'], snapshot['enterprise'], snapshot['error_history'], snapshot['recalls'],snapshot['stats'],snapshot['intent_stats'],snapshot['cowork_stats']])
+                                      snapshot['routes'], snapshot['agents'], snapshot['enterprise'], snapshot['error_history'], snapshot['recalls'],snapshot['stats'],snapshot['intent_stats'],snapshot['cowork_stats'], snapshot['os_users'],snapshot['os_user_status'],snapshot['os_user_revision'],snapshot['local_os_user_id']])
                 if current != previous:
                     yield "data: " + json.dumps(snapshot) + "\n\n"
                     previous = current

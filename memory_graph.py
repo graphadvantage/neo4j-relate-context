@@ -421,11 +421,13 @@ def tool_records(project, source, messages):
     return records
 
 
-def direct_query(database, statement, parameters, *, read_only=True):
+def direct_query(database, statement, parameters, *, read_only=True, max_rows=None):
     with tempfile.TemporaryDirectory(prefix='relate-params-') as directory:
         params = Path(directory)/'input.json'
         params.write_text(json.dumps(parameters), encoding='utf-8')
         command = [RELATE, "query", "--database", str(database), "--mode", "envelope"]
+        if max_rows is not None:
+            command.extend(["--max-rows",str(max_rows)])
         if read_only:
             command.append("--read-only")
         command.extend(["--fetch-params", f"input={params}", statement])
