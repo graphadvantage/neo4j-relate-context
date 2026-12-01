@@ -17,6 +17,18 @@ export function codeSummary(turns: RecalledCode[]) {
   return `${turns.length} ${turns.length===1?'turn':'turns'} / ${sessions.size} ${sessions.size===1?'session':'sessions'}`;
 }
 
+/** Present returned Code snippets newest first without changing recall ranking. */
+function newestCodeFirst(turns: RecalledCode[]) {
+  const timestamp=(turn: RecalledCode)=>{
+    const value=Date.parse(turn.timestamp || '');
+    return Number.isNaN(value)?-Infinity:value;
+  };
+  return [...turns].sort((a,b)=>{
+    const first=timestamp(a),second=timestamp(b);
+    return first===second?0:second-first;
+  });
+}
+
 /** Recorded activity timestamps, formatted in the viewer's local timezone. */
 export function codeDateRange(turn: RecalledCode) {
   const format=(value?: string)=>{
@@ -44,7 +56,7 @@ export class LiveRecallObserver {
       this.seen.add(receipt.id);
       const hasContent=receipt.context_kind==='Code'?receipt.recalled_code?.length:receipt.recalled_queries?.length;
       if(baseline || !hasContent || receipt.state==='error' || (agent && receipt.agent!==agent) || (project && receipt.project!==project)) continue;
-      batches.push({id:receipt.id,timestamp:receipt.finished_at,agent:receipt.agent,kind:receipt.context_kind || 'Chat',state:receipt.state,queries:receipt.recalled_queries || [],turns:receipt.recalled_code || []});
+      batches.push({id:receipt.id,timestamp:receipt.finished_at,agent:receipt.agent,kind:receipt.context_kind || 'Chat',state:receipt.state,queries:receipt.recalled_queries || [],turns:newestCodeFirst(receipt.recalled_code || [])});
     }
     this.initialized=true;
     return batches.sort((a,b)=>Date.parse(a.timestamp)-Date.parse(b.timestamp));
