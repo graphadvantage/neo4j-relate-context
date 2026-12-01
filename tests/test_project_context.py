@@ -59,7 +59,7 @@ class ProjectContextTests(unittest.TestCase):
             repair = plan(run)
             self.assertEqual(len(repair['connections']),2)
             self.assertEqual(len(repair['backup']['events']),2)
-            result = apply(run,repair)
+            apply(run,repair)
             self.assertEqual(len(run("MATCH(p:ContextProject) WHERE p.name='' RETURN p",{})),0)
             projects = run('MATCH(p:ContextProject) RETURN p.name AS name',{})
             self.assertEqual(len(projects),3)

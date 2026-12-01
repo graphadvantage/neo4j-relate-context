@@ -117,7 +117,7 @@ class OSUserTopology:
                 selected['query_reuse_stats'] = {**selected['query_reuse_stats'],
                     'groups':[g for g in selected['query_reuse_stats']['groups'] if g.get('username') == identity['name']]}
             return {**selected, **metadata, 'origin': 'local', 'selected_os_user': 'local'}
-        matches = lambda row: selection == 'all' or os_user_id(row.get('username') or '') == selection
+        def matches(row): return selection == 'all' or os_user_id(row.get('username') or '') == selection
         return {**metadata, 'origin': 'aura', 'selected_os_user': selection,
                 'revision': revision, 'events': [e for e in data['events'] if matches(e)],
                 'routes': [r for r in data['routes'] if matches(r)], 'recalls': [], 'agents': [],
