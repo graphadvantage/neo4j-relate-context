@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 
 from .bootstrap import settings
 from .os_user import client_username
-from .intent_model import scope
+from .intent_model import scope, bounded
 
 
 def request(operation, arguments, project=None, agent=None):
@@ -18,6 +18,12 @@ def request(operation, arguments, project=None, agent=None):
         scoped=coding_scope({**arguments,'project':arguments.get('project') or project})
     else:
         scoped=scope(arguments.get('project') or project,arguments.get('mcp_source_id'))
+    if 'max_chars' in arguments:
+        bounded({},arguments['max_chars'])
+    limit=arguments.get('limit',5)
+    maximum=50 if arguments.get('context_kind')=='Code' else 20
+    if type(limit) is not int or not 1<=limit<=maximum:
+        raise ValueError(f'limit must be between 1 and {maximum}')
     body={**arguments,**scoped}
     body.pop('scope_key',None)
     if agent:

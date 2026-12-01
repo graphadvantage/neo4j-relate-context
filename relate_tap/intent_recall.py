@@ -248,6 +248,14 @@ class IntentRecall:
         return sorted(matches.values(),key=lambda row:-row['lexical_overlap'])[:limit],errors
 
     def request(self, operation, body):
+        if operation=='reuse-source':
+            from .reuse_evidence import LOOKUP
+            scoped=scope(body.get('project'),body.get('mcp_source_id'))
+            query_id=body.get('query_id')
+            if not isinstance(query_id,str) or not 1<=len(query_id)<=200:raise ValueError('query_id is required')
+            rows=self.run(LOOKUP,input={'project':scoped['project'],'id':query_id})
+            row=next((r for r in rows if r['mcp_source_id']==scoped['mcp_source_id']),None)
+            return {'query':{**row,'project':scoped['project']} if row else None,'origin':'aura'}
         if body.get('context_kind')=='Code':
             from .coding_recall import CodingRecall
             return CodingRecall(self.run,self.sources,self.coding_search).request(operation,body)

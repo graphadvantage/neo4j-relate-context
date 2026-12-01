@@ -49,6 +49,10 @@ def execute(agent, project, operation, payload=None, limit=5):
         return saved({'notes':save_note(run,project,agent,payload)})
     if operation == 'record-turn':
         data=exchange(project,agent,payload)
+        from relate_tap.reuse_evidence import validate_reuse
+        from relate_tap.recall_client import request as shared_request
+        validate_reuse(run,data,resolve=lambda source,query:shared_request('reuse-source',
+            {'project':project,'mcp_source_id':source,'query_id':query},agent=agent))
         rows=run(EXCHANGE,data,read_only=False)
         if not rows or rows[0]['next_links']==0:
             raise ValueError('Turn was not saved; check for a reused turn ID')

@@ -340,3 +340,11 @@ test('a generated source and an existing named project remain distinguishable on
  assert.notEqual(options[0].label,options[1].label);
  assert.deepEqual(new Set(options.map(o=>o.value)),new Set(['neo4j-mcp-wam','chat:source']));
 });
+
+test('coverage distinguishes registration-only connections from missing coverage metadata',async()=>{
+ const {captureCoverageGaps}=await import('../src/topology-model.ts');
+ const routes=[{...route,captured_requests:0},{...route,connection:'idle',captured_requests:0},
+ {...route,connection:'used',captured_requests:1},{...route,connection:'unknown'}];
+ assert.deepEqual(captureCoverageGaps(routes,'',''),[{identity:'user / claude-desktop',connections:2}]);
+ assert.deepEqual(captureCoverageGaps(routes,'codex',''),[]);
+});

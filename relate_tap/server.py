@@ -207,6 +207,20 @@ def create_app(data=None, spool=None, config=None, frontend=None):
     def list_sources():
         return sources.public()
 
+    @app.get('/api/usage')
+    def usage():
+        from .usage_queries import QUERIES, NOTES
+        source=next((s for s in sources.public() if s['id']=='enterprise-relate-memory' and s['kind']=='aura'),None)
+        if not source:
+            return {'state':'disabled','notes':NOTES,'rows':{}}
+        try:
+            evidence={key:sources.query(source['id'],query,{}) for key,query in QUERIES.items()}
+            return {'state':'ready','origin':'aura','time_window':'all_recorded','notes':NOTES,
+                    'rows':{key:value['rows'] for key,value in evidence.items()},
+                    'truncated':{key:value.get('truncated',False) for key,value in evidence.items()}}
+        except Exception as exc:
+            raise HTTPException(503,'Usage evidence unavailable ('+type(exc).__name__+')') from None
+
     @app.get("/api/health")
     def health():
         snapshot = store.snapshot()
@@ -262,6 +276,10 @@ def create_app(data=None, spool=None, config=None, frontend=None):
         except Exception as exc:
             diagnostics.report('Cowork recall hits','Stored totals unavailable ('+type(exc).__name__+').')
             cowork_stats={'state':'unavailable','groups':[]}
+        coverage={r['connection']:r['captured_requests'] for r in (stats or {}).get('coverage',[])}
+        # The console index spans local agent routes; count durable requests, not just the event window.
+        for route in inventory['routes']:
+            route['captured_requests']=coverage.get(route['connection'])
         result = {**snapshot, 'errors': errors, 'error_history': diagnostics.snapshot(), **inventory, 'enterprise': enterprise,
                 'recalls':recall_receipts(),'stats':stats,'intent_stats':recall.intent_stats,'cowork_stats':cowork_stats,
                 "replication": dict(sync.status) if sync else {"state": state}}

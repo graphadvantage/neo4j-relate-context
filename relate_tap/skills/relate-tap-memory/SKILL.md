@@ -129,3 +129,15 @@ Keep arguments and the cypher field consistent. If validation rejects a shortene
 query, retry with the complete observed statement. If it is unavailable, report
 the capture gap; do not present a paraphrase as executable Cypher. A response
 marked incomplete is historical evidence and must not be rerun.
+
+
+## Report query reuse explicitly
+
+When a returned stored query actually informs a later tool call, include its
+`reused_query_id` and `reuse_kind` (`exact` or `adapted`) in that call's
+`record_turn.tool_calls` entry. Keep the complete submitted Cypher and the actual
+`mcp_source_id`. The original query must belong to an earlier turn in the same
+project and MCP source. Exact reuse preserves the original Cypher text; parameter
+values may change. This records a client-reported reuse claim, not independently
+verified execution or evidence that retrieval improved the answer. Never infer
+reuse merely because two queries have the same text.

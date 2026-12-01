@@ -13,7 +13,7 @@ class ProjectContextTests(unittest.TestCase):
     def test_fallback_is_stable_and_scoped_by_host_agent_source(self):
         event = dict(host='one', username='person', agent='claude-desktop', server='memory', project='')
         general = capture_context(event)
-        self.assertEqual(general['project_display_name'], 'General chat')
+        self.assertEqual(general['project_display_name'], 'relate general chat')
         self.assertEqual(general, capture_context(general))
         self.assertEqual(general['project'], capture_context(dict(event, host='two'))['project'])
         self.assertNotEqual(general['project'], capture_context(dict(event, username='other'))['project'])
@@ -40,7 +40,7 @@ class ProjectContextTests(unittest.TestCase):
             projects = direct_query(store.database, 'MATCH(p:ContextProject) RETURN p.name AS name,p.display_name AS display,labels(p) AS labels', {})
             self.assertEqual(len(projects), 1)
             self.assertTrue(projects[0]['name'].startswith('chat:'))
-            self.assertEqual(projects[0]['display'], 'General chat')
+            self.assertEqual(projects[0]['display'], 'relate general chat')
             self.assertIn('Chat', projects[0]['labels'])
             self.assertEqual(direct_query(store.database, 'MATCH(e:CaptureEvent) RETURN count(e) AS n', {}), [{'n':1}])
 

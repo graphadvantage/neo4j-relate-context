@@ -13,7 +13,8 @@ OPTIONAL MATCH (c)-[:HAS_EVENT]->(e:CaptureEvent)
 RETURN u.name AS username,c.host AS host,c.id AS connection,c.server AS server,
        c.agent AS agent,c.project AS project,c.project_display_name AS project_display_name,
        c.project_kind AS project_kind,c.project_origin AS project_origin,c.database AS database,
-       c.context_kind AS context_kind,max(e.timestamp) AS last_seen
+       c.context_kind AS context_kind,max(e.timestamp) AS last_seen,
+       count(DISTINCT CASE WHEN e.kind='request' THEN e.id END) AS captured_requests
 ORDER BY last_seen DESC,connection LIMIT 1000'''
 EVENTS = '''MATCH (u:CaptureUser)-[:HAS_CONNECTION]->(c:CaptureConnection)-[:HAS_EVENT]->(e:CaptureEvent)
 RETURN u.name AS username,c.host AS host,c.id AS connection,c.server AS server,

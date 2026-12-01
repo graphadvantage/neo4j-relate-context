@@ -531,6 +531,11 @@ The [console](http://localhost:8080/) shows capture and recall routes, replicati
 status, saved totals, and a Cypher playground for inspecting local graphs.
 Green paths show capture activity; cyan paths show recall.
 
+The usage playground presets and `/api/usage` distinguish observed requests,
+reported calls, and reported query reuse. Registration-only connections are
+flagged as unverified coverage. See [enterprise analysis](docs/enterprise-analysis.md)
+for project/session identity, deduplication, and evidence boundaries.
+
 **Tool requests saved** and **Cypher queries saved** count persisted transport
 records; repeated executions count separately. **User intents saved** counts
 promoted intents in Aura. **Cowork recall hits** counts Code recall receipts

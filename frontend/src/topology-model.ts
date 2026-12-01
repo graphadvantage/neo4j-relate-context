@@ -4,7 +4,7 @@ type Commit = {id: string; call_id?: string; kind: string; at: string};
 export type CaptureEvent = { id: string; kind: string; timestamp: string; connection: string; host: string; server: string; username: string; agent?: string; project?: string; project_display_name?: string; project_kind?: string; project_origin?: string; context_kind?: 'Chat' | 'Code'; tool?: string; arguments?: Record<string,unknown>; call_id?: string; cypher?: string; parameters?: unknown; status?: string; duration_ms?: number; row_count?: number; redacted?: boolean; response?: unknown; database?: string; storage_id?: string; username_identity_source?: string; identity_source?: string; persisted_offset?: number; database_state?: string; replication?: PushState; client_info?: {name: string}; commits?: Commit[] };
 export type RecallActivity = {id: string; agent: string; host: string; username?: string; project?: string; tool: string; started_at: string; finished_at?: string; state: string};
 export type IntentStatistics = {state: string; groups: {project?: string; agents: string[]; intents: number}[]};
-export type Route = { connection: string; server: string; agent: string; host: string; username: string; project?: string; project_display_name?: string; project_kind?: string; project_origin?: string; database: string; storage_id?: string; last_seen: string; active: boolean; identity_source: string; persisted_offset: number; database_state: string; replication: PushState; client_info?: {name: string}; commits?: Commit[] };
+export type Route = { captured_requests?: number; connection: string; server: string; agent: string; host: string; username: string; project?: string; project_display_name?: string; project_kind?: string; project_origin?: string; database: string; storage_id?: string; last_seen: string; active: boolean; identity_source: string; persisted_offset: number; database_state: string; replication: PushState; client_info?: {name: string}; commits?: Commit[] };
 export type Diagnostic = {id: string; source?: string; file?: string; offset?: number; error: string; first_seen: string; active: boolean; resolved_at?: string | null};
 export type Snapshot = { origin?: 'local' | 'aura'; selected_os_user?: string; os_users?: {id: string; name: string}[]; local_os_user_id?: string | null; os_user_status?: string; os_user_updated_at?: string | null; os_user_revision?: number; revision?: number; events: CaptureEvent[]; recalls?: RecallActivity[]; intent_stats?: IntentStatistics; cowork_stats?: {state: string; groups: {agent: string; project: string; hits: number}[]}; stats?: {groups: {agent?: string; project?: string; requests: number; cyphers: number}[]} | null; error_history?: Diagnostic[]; errors: {file: string; error: string; offset: number}[]; window: number; replication: {state: string}; routes?: Route[]; enterprise?: {name: string; kind: string} | null };
 export type Box = { id: string; title: string; subtitle: string; kind: string; x?: number; y?: number };
@@ -174,4 +174,15 @@ export function topologyGraph(records: CaptureEvent[], enterprise: Snapshot['ent
     }
   }
   return { boxes: [...boxes.values()], edges: [...edges.values()] };
+}
+
+
+export function captureCoverageGaps(routes: Route[], agent: string, project: string) {
+  const groups=new Map<string,number>();
+  for(const route of routes) {
+    if(route.captured_requests!==0 || (agent && route.agent!==agent) || (project && route.project!==project)) continue;
+    const key=`${route.username} / ${route.agent}`;
+    groups.set(key,(groups.get(key) || 0)+1);
+  }
+  return [...groups].map(([identity,connections])=>({identity,connections}));
 }

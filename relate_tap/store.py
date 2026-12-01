@@ -13,6 +13,7 @@ from memory_graph import direct_query
 from .bootstrap import resolved_route
 from .project_context import capture_context
 from .os_user import os_user_id
+from .tool_identity import tool_identity
 
 EVENT = """
 MERGE (u:CaptureUser {name: $input.username})
@@ -32,6 +33,7 @@ MERGE (u)-[:HAS_CONNECTION]->(c)
 MERGE (e:CaptureEvent {id: $input.id})
 ON CREATE SET e.kind = $input.kind, e.timestamp = $input.timestamp,
               e.payload = $input.payload
+SET e.evidence_type='observed'
 MERGE (c)-[:HAS_EVENT]->(e)
 CALL (c) {
     WITH c WHERE $input.project IS NOT NULL AND trim($input.project)<>''
@@ -55,6 +57,8 @@ CALL (e) {
     MERGE (tool:ContextTool {id: $input.tool_id})
     ON CREATE SET tool.name = $input.tool, tool.server = $input.server,
                   tool.source = 'mcp_transport'
+    SET tool.canonical_name=$input.canonical_name,tool.mcp_source_id=$input.server,tool.evidence_type='observed'
+    SET e.canonical_tool=$input.canonical_name,e.mcp_source_id=$input.server
     MERGE (e)-[:USES_TOOL]->(tool)
     RETURN count(*) AS tools
 }
@@ -65,6 +69,7 @@ CALL (e) {
                   q.timestamp = $input.timestamp, q.username = $input.username,
                   q.source = 'mcp_transport', q.observation = 'submitted',
                   q.redacted = $input.redacted, q.sha256 = $input.query_sha256
+    SET q.evidence_type='observed',q.mcp_source_id=$input.server
     MERGE (e)-[:SUBMITTED_QUERY]->(q)
     RETURN count(*) AS queries
 }
@@ -110,7 +115,7 @@ class CaptureStore:
             raise ValueError("context_kind must be Chat or Code")
         params = {k: event.get(k) for k in (
             *required, "agent", "project", "call_id", "tool", "cypher", "query_sha256", "redacted", "database", "context_kind", "project_display_name", "project_origin", "project_kind", "project_original", "username_identity_source")}
-        params.update(os_user_id=os_user_id(event["username"]), tool_id=hashlib.sha256(json.dumps([event["server"], event.get("tool")]).encode()).hexdigest(),
+        params.update(canonical_name=tool_identity(event.get('tool'),event['server'])['canonical_name'], os_user_id=os_user_id(event["username"]), tool_id=hashlib.sha256(json.dumps([event["server"], event.get("tool")]).encode()).hexdigest(),
                       parameters=json.dumps(event.get("parameters")), payload=json.dumps(event))
         with self.graph_lock:
             direct_query(self.database, EVENT, params, read_only=False)
@@ -180,7 +185,10 @@ class CaptureStore:
                         OPTIONAL MATCH(e)-[:SUBMITTED_QUERY]->(q:ContextQuery)
                         RETURN c.username AS username,c.agent AS agent,c.project AS project,c.project_display_name AS project_display_name,
                           count(DISTINCT e) AS requests,count(DISTINCT q) AS cyphers''',{})
-                self.stats_cache={'groups':groups}
+                    coverage=direct_query(self.database,'''MATCH(c:CaptureConnection)
+                        OPTIONAL MATCH(c)-[:HAS_EVENT]->(e:CaptureEvent {kind:'request'})
+                        RETURN c.id AS connection,count(DISTINCT e) AS captured_requests''',{},max_rows=0)
+                self.stats_cache={'groups':groups,'coverage':coverage}
                 self.stats_revision=revision
                 self.stats_at=time.monotonic()
             return self.stats_cache

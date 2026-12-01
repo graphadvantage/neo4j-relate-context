@@ -44,3 +44,11 @@ class RecallActivityTest(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+class RecallValidationTest(unittest.TestCase):
+    def test_invalid_budget_is_explained_without_http_request(self):
+        with patch('relate_tap.recall_client.urlopen') as send:
+            with self.assertRaisesRegex(ValueError,'max_chars must be between 2000 and 64000'):
+                request('recall',{'context_kind':'Code','project':'repo','max_chars':1200})
+            send.assert_not_called()
