@@ -28,6 +28,7 @@ from .intent_recall import IntentRecall
 from .cowork_metrics import CoworkMetrics
 from .query_recall_metrics import QueryRecallMetrics
 from .query_reuse_metrics import QueryReuseMetrics
+from .recall_chyron import recalled_queries
 from .os_user_topology import OSUserTopology
 from memory_graph import RELATE, direct_query
 
@@ -185,6 +186,9 @@ def create_app(data=None, spool=None, config=None, frontend=None):
         try:
             result=await asyncio.to_thread(recall.request,operation,body)
             state=result.get('state','ready')
+            if activity and operation in ('recall','query'):
+                with recall_activity_lock:
+                    activity.update(recalled_queries=recalled_queries(result),result_receipt_id=result.get('receipt_id'))
             try:
                 await asyncio.to_thread(cowork_metrics.record,operation,body,result,client)
             except Exception as exc:

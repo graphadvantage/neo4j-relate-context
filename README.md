@@ -550,7 +550,11 @@ Remote views show recorded connections; live heartbeat and replication status re
 
 The [console](http://localhost:8080/) shows capture and recall routes, replication
 status, saved totals, and a Cypher playground for inspecting local graphs.
-Green paths show capture activity; cyan paths show recall.
+Green paths show capture activity; cyan paths show recall. The single-line recall
+chyron above the topology scrolls live returned questions and Cypher from right
+to left. Each response finishes once, independently of the recall animation; new
+responses queue behind it. Prior sessions are not replayed. Hover, focus, or use
+its pause button to stop the text.
 
 The usage playground presets and `/api/usage` distinguish observed requests,
 reported calls, and reported query reuse. Registration-only connections are
