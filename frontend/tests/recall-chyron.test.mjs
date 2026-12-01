@@ -52,6 +52,34 @@ test('Code completions preserve provenance and do not require Cypher',()=>{
  assert.deepEqual(other.observe(data,'codex','repo'),[]);
 });
 
+test('Code chyron shows newest snippets first without changing the recall response',()=>{
+ const observer=new LiveRecallObserver();
+ observer.observe({revision:1,recalls:[]},'','');
+ const snippets=[
+  {...turn,turn_id:'old',timestamp:'2026-11-28T11:00:00Z',session_last_seen:'2026-12-01T12:00:00Z'},
+  {...turn,turn_id:'pending',timestamp:'2026-11-30T12:00:00Z',state:'pending_replication'},
+  {...turn,turn_id:'newest',timestamp:'2026-11-30T08:00:00-08:00'},
+  {...turn,turn_id:'same-time',timestamp:'2026-11-30T16:00:00Z'},
+ ];
+ const code=receipt('code',{context_kind:'Code',recalled_code:snippets});
+ const [batch]=observer.observe({revision:2,recalls:[code]},'','');
+ assert.deepEqual(batch.turns.map(t=>t.turn_id),['newest','same-time','pending','old']);
+ assert.deepEqual(code.recalled_code.map(t=>t.turn_id),['old','pending','newest','same-time']);
+ assert.equal(batch.turns[2].state,'pending_replication');
+});
+
+test('Code chyron keeps undated snippets last in their original order',()=>{
+ const observer=new LiveRecallObserver();
+ observer.observe({revision:1,recalls:[]},'','');
+ const code=receipt('code',{context_kind:'Code',recalled_code:[
+  {...turn,turn_id:'missing'},
+  {...turn,turn_id:'invalid',timestamp:'invalid'},
+  {...turn,turn_id:'dated',timestamp:'2026-11-30T16:00:00Z'},
+ ]});
+ const [batch]=observer.observe({revision:2,recalls:[code]},'','');
+ assert.deepEqual(batch.turns.map(t=>t.turn_id),['dated','missing','invalid']);
+});
+
 test('empty Code recalls never enter the ticker, regardless of result state',()=>{
  const observer=new LiveRecallObserver();
  observer.observe({revision:1,recalls:[]},'','');
