@@ -142,6 +142,8 @@ MATCH (p:ContextProject {name: row.project})-[:HAS_SESSION]->(:ContextSession)
 MERGE (tool:ContextTool {id: row.tool_id})
 ON CREATE SET tool.name = row.name, tool.source = row.source, tool.project = row.project
 MERGE (p)-[:HAS_TOOL]->(tool)
+SET tool.canonical_name=row.canonical_name,tool.evidence_type='reported'
+SET m.canonical_tool=row.canonical_name,m.mcp_source_id=row.mcp_source_id,m.evidence_type='reported'
 MERGE (m)-[:USES_TOOL]->(tool)
 CALL (row, m, tool) {
     WITH row, m, tool WHERE row.cypher IS NOT NULL
@@ -150,7 +152,25 @@ CALL (row, m, tool) {
                   q.rationale = row.rationale, q.result_summary = row.result_summary,
                   q.timestamp = m.timestamp, q.username = m.username, q.identity_source = m.identity_source
     MERGE (m)-[:EXECUTES_QUERY]->(q)
+    SET q.mcp_source_id=coalesce(row.mcp_source_id,q.mcp_source_id),q.evidence_type='reported'
     MERGE (q)-[:USES_TOOL]->(tool)
+    CALL (row,q,m) {
+        WITH row,q,m WHERE row.reused_query_id IS NOT NULL
+        MATCH(original:ContextQuery {id:row.reused_query_id})
+        OPTIONAL MATCH(:ContextProject {name:row.project})-[:HAS_SESSION]->(:ContextSession)
+          -[:HAS_MESSAGE]->(original_message:ContextMessage)-[:EXECUTES_QUERY]->(original)
+        OPTIONAL MATCH(prior:ContextTurn)-[:HAS_MESSAGE]->(original_message)
+        MATCH(current:ContextTurn)-[:HAS_MESSAGE]->(m)
+        WITH row,q,m,original,original_message,prior,current
+        WHERE ((prior.id IS NOT NULL AND prior.id<>current.id)
+            OR (original.reference_project=row.project AND original.reference_turn<>current.id))
+          AND coalesce(original.mcp_source_id,original_message.mcp_source_id)=row.mcp_source_id
+          AND (row.reuse_kind='adapted' OR original.cypher=q.cypher)
+        MERGE(q)-[reuse:REPORTED_REUSE_OF]->(original)
+        SET reuse.kind=row.reuse_kind,reuse.validation='client_reported_unverified',reuse.timestamp=m.timestamp,
+            reuse.project=row.project,reuse.mcp_source_id=row.mcp_source_id
+        RETURN count(DISTINCT original) AS reuse_links
+    }
     RETURN count(*) AS queries
 }
 RETURN count(*) AS tools
@@ -185,7 +205,8 @@ ON CREATE SET m.position = last + row.position, m.timestamp = $input.timestamp,
               m.tool = row.tool, m.cypher = row.cypher, m.call_id = row.call_id,
               m.rationale = row.rationale, m.result_summary = row.result_summary,
               m.parameters = row.parameters, m.mcp_source_id = row.mcp_source_id,
-              m.username = $input.username, m.identity_source = 'os'
+              m.username = $input.username, m.identity_source = 'os',
+              m.reused_query_id=row.reused_query_id,m.reuse_kind=row.reuse_kind
 MERGE (s)-[:HAS_MESSAGE]->(m)
 MERGE (t)-[:HAS_MESSAGE]->(m)
 WITH DISTINCT p, s, t
@@ -301,6 +322,18 @@ def exchange(project, source, args):
         if item.get('mcp_source_id'):
             from relate_tap.intent_model import scope
             event['mcp_source_id'] = scope(project,item['mcp_source_id'])['mcp_source_id']
+        reused=item.get('reused_query_id')
+        if reused is not None:
+            event['reused_query_id']=clean(reused,200,'reused_query_id')
+            event['reuse_kind']=item.get('reuse_kind','exact')
+        elif 'reuse_kind' in item:
+            raise ValueError('reuse_kind requires reused_query_id')
+        if event.get('reuse_kind') not in (None,'exact','adapted'):
+            raise ValueError('reuse_kind must be exact or adapted')
+        if reused is not None:
+            from relate_tap.tool_identity import tool_identity
+            if not event.get('cypher') or not tool_identity(name,event.get('mcp_source_id'))['mcp_source_id']:
+                raise ValueError('Query reuse needs complete Cypher and an MCP source')
         messages.append(event)
     messages.append({"role": "assistant", "kind": "final_response", "body": response})
     for index, item in enumerate(messages, 1):
@@ -398,6 +431,7 @@ def reasoning_record(turn_key, args):
 
 
 def tool_records(project, source, messages):
+    from relate_tap.tool_identity import tool_identity
     records = []
     for message in messages:
         if message.get("kind") != "tool_call":
@@ -408,12 +442,14 @@ def tool_records(project, source, messages):
             value = arguments.get("parameters", arguments.get("params"))
             if isinstance(value, dict):
                 parameters = clean(json.dumps(value, ensure_ascii=False), 64000, "parameters")
+        identity=tool_identity(message["tool"],message.get("mcp_source_id"))
         records.append({
-            "project": project, "source": source, "message_id": message["id"],
+            **identity, "project": project, "source": source, "message_id": message["id"],
             "tool_id": digest([project, source, message["tool"]]), "name": message["tool"],
             "query_id": digest([message["id"], "query"]), "cypher": message.get("cypher"),
-            "parameters": parameters, "mcp_source_id": message.get("mcp_source_id"), "rationale": message.get("rationale"),
+            "parameters": parameters, "rationale": message.get("rationale"),
             "result_summary": message.get("result_summary"),
+            "reused_query_id":message.get("reused_query_id"),"reuse_kind":message.get("reuse_kind"),
         })
     return records
 

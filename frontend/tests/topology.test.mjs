@@ -340,3 +340,41 @@ test('a generated source and an existing named project remain distinguishable on
  assert.notEqual(options[0].label,options[1].label);
  assert.deepEqual(new Set(options.map(o=>o.value)),new Set(['neo4j-mcp-wam','chat:source']));
 });
+
+test('coverage distinguishes registration-only connections from missing coverage metadata',async()=>{
+ const {captureCoverageGaps}=await import('../src/topology-model.ts');
+ const routes=[{...route,captured_requests:0},{...route,connection:'idle',captured_requests:0},
+ {...route,connection:'used',captured_requests:1},{...route,connection:'unknown'}];
+ assert.deepEqual(captureCoverageGaps(routes,'',''),[{identity:'user / claude-desktop',connections:2}]);
+ assert.deepEqual(captureCoverageGaps(routes,'codex',''),[]);
+});
+
+test('Cypher queries recalled sums occurrences and respects agent/project filters', async()=>{
+ const {savedCypherQueriesRecalled}=await import('../src/topology-model.ts');
+ const stats={...snapshot,query_recall_stats:{state:'ready',groups:[
+  {agent:'codex',project:'repo',queries:4},{agent:'claude-desktop',project:'risk',queries:3},
+  {agent:'codex',project:'risk',queries:2}]}};
+ assert.equal(savedCypherQueriesRecalled(stats,'',''),9);
+ assert.equal(savedCypherQueriesRecalled(stats,'codex',''),6);
+ assert.equal(savedCypherQueriesRecalled(stats,'codex','risk'),2);
+ assert.equal(savedCypherQueriesRecalled({...stats,query_recall_stats:{state:'unavailable',groups:[]}},'',''),null);
+});
+
+test('Queries reused counts repeated executions with agent and project filtering',async()=>{
+ const {savedCypherQueriesReused}=await import('../src/topology-model.ts');
+ const data={...snapshot,query_reuse_stats:{state:'ready',groups:[
+  {agent:'codex',project:'repo',queries:3},{agent:'claude-desktop',project:'risk',queries:2}]}};
+ assert.equal(savedCypherQueriesReused(data,'',''),5);
+ assert.equal(savedCypherQueriesReused(data,'codex','repo'),3);
+ assert.equal(savedCypherQueriesReused(data,'codex','risk'),0);
+ assert.equal(savedCypherQueriesReused({...data,query_reuse_stats:{state:'unavailable',groups:[]}},'',''),null);
+});
+
+test('Queries adapted counts explicit adaptations independently of exact matches',async()=>{
+ const {savedCypherQueriesAdapted}=await import('../src/topology-model.ts');
+ const data={...snapshot,query_reuse_stats:{state:'ready',groups:[
+  {agent:'codex',project:'repo',queries:4,adapted:2},{agent:'codex',project:'risk',queries:1,adapted:3}]}};
+ assert.equal(savedCypherQueriesAdapted(data,'',''),5);
+ assert.equal(savedCypherQueriesAdapted(data,'codex','repo'),2);
+ assert.equal(savedCypherQueriesAdapted({...data,query_reuse_stats:{state:'unavailable',groups:[]}},'',''),null);
+});

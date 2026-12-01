@@ -47,6 +47,9 @@ def cowork_hit(operation, request, result, client):
 
 
 class CoworkMetrics:
+    make_hit = staticmethod(cowork_hit)
+    save_query = SAVE_HIT
+    counts_query = COUNTS
     def __init__(self, database, graph_lock):
         self.database,self.graph_lock=database,graph_lock
         self.lock=threading.Lock()
@@ -55,13 +58,13 @@ class CoworkMetrics:
         self.write_error=None
 
     def record(self, operation, request, result, client):
-        hit=cowork_hit(operation,request,result,client)
+        hit=self.make_hit(operation,request,result,client)
         if hit is None:
             return False
         with self.lock:
             try:
                 with self.graph_lock:
-                    direct_query(self.database,SAVE_HIT,hit,read_only=False)
+                    direct_query(self.database,self.save_query,hit,read_only=False)
                 self.cache=None
             except Exception as exc:
                 self.write_error=type(exc).__name__
@@ -72,7 +75,7 @@ class CoworkMetrics:
         with self.lock:
             if self.cache is None or time.monotonic()-self.cached_at>=5:
                 with self.graph_lock:
-                    rows=direct_query(self.database,COUNTS,{})
+                    rows=direct_query(self.database,self.counts_query,{},max_rows=0)
                 self.cache={'state':'ready','groups':rows}
                 self.cached_at=time.monotonic()
             if self.write_error:

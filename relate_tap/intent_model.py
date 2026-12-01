@@ -7,7 +7,7 @@ MODEL = 'text-embedding-3-small'
 DIMENSIONS = 1536
 # Bump when candidate() validation changes meaning, so previously rejected rows
 # are reconsidered instead of staying permanently excluded from promotion.
-VALIDATOR_VERSION = 1
+VALIDATOR_VERSION = 2
 
 
 def query_integrity(cypher):
@@ -35,15 +35,9 @@ def source_from_tool(name, explicit=None):
         return scope('validation', explicit)['mcp_source_id']
     if not isinstance(name, str):
         return None
-    name = name.removeprefix('mcp__')
-    for separator in ('__', '/', '.'):
-        if separator in name:
-            prefix = name.split(separator, 1)[0]
-            try:
-                return scope('validation', prefix)['mcp_source_id']
-            except ValueError:
-                return None
-    return None
+    from .tool_identity import tool_identity
+    source=tool_identity(name)['mcp_source_id']
+    return scope('validation',source)['mcp_source_id'] if source else None
 
 
 def _evaluate(row):

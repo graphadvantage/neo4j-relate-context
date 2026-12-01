@@ -11,7 +11,7 @@ TOOL_MESSAGES = """
 MATCH (p:ContextProject)-[:HAS_SESSION]->(s:ContextSession)-[:HAS_MESSAGE]->(m:ContextMessage)
 WHERE m.kind = 'tool_call' AND m.id > $input.after
 RETURN p.name AS project, s.source AS source, m.id AS id, m.kind AS kind,
-       m.tool AS tool, m.body AS body, m.cypher AS cypher,
+       m.tool AS tool, m.body AS body, m.cypher AS cypher,m.mcp_source_id AS mcp_source_id,m.reused_query_id AS reused_query_id,m.reuse_kind AS reuse_kind,
        m.rationale AS rationale, m.result_summary AS result_summary, m.parameters AS parameters
 ORDER BY m.id LIMIT $input.limit
 """

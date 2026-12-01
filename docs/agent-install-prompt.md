@@ -313,6 +313,15 @@ automatically, following its project scoping, privacy, and retry rules.
 No separate request to save memory is needed; honor any request to pause
 or exclude capture.
 
+For each domain-data question, recall first. Reuse an applicable recalled
+query after checking the current schema, project, MCP source, and parameters.
+Adapt a recalled query when needed; generate a new query only when no recalled
+candidate can appropriately answer the question or recall is unavailable.
+Record whether the query was reused, adapted, or newly generated, the source
+query ID when applicable, and the reason for adaptation or generation.
+For reuse or adaptation, include `reused_query_id` and `reuse_kind` (`exact`
+or `adapted`) in the corresponding `record_turn.tool_calls` entry.
+
 I authorize ongoing capture of these exchanges and background replication
 to this installation's configured shared Aura memory database. Exclude
 credentials and other content prohibited by the skill.
@@ -454,7 +463,7 @@ Inspect the actual save result. Wait for background replication, or call `flush_
 
 Call `get_session` with `context_kind: Code`, the same project, and session UUID. Confirm the main Aura result contains the test exchange, rather than finding it only under `pending_local`. Exercise `recall_context` for the marker once indexing catches up. `search_index.indexed` is a maintenance-pass count, not total index coverage; zero alone does not establish a broken index.
 
-A queued flush, animation, or synced status is insufficient proof that this exact exchange reached Aura. Verify every selected client separately. Report permission-blocked saves and client restarts still required.
+A queued flush, animation, or synced status is insufficient proof that this exact exchange reached Aura. Verify every selected client separately. Confirm an actual request event exists for its Host OS User and agent; connect/disconnect events alone are insufficient. Check the console capture-coverage notice or `/api/usage` for registration-only connections. Report permission-blocked saves and client restarts still required.
 
 For domain capture, also confirm the skill uses the current question, project, and actual domain `mcp_source_id` for Chat recall. Require `get_query` when a saved query reference says `retrieval_required: true`.
 
