@@ -746,9 +746,9 @@ docker compose up -d --no-deps console
       "neo4j-mcp"
     ],
     "env": {
-      "NEO4J_URI": "neo4j+s://99325915.databases.neo4j.io",
+      "NEO4J_URI": "neo4j+s://AURA URI",
       "NEO4J_USERNAME": "neo4j",
-      "NEO4J_PASSWORD": "6h0bN1ARNo8eq4ayPK4R-CVzm2a0Hkmvdig3-P_Odlo",
+      "NEO4J_PASSWORD": "AURA PASSWORD",
       "NEO4J_DATABASE": "neo4j",
       "NEO4J_READ_ONLY": "true",
       "NEO4J_TELEMETRY": "false",
