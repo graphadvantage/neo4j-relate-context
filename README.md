@@ -565,6 +565,19 @@ to left. Each response finishes once, independently of the recall animation; new
 responses queue behind it. Prior sessions are not replayed. Hover, focus, or use
 its pause button to stop the text.
 
+Code recall uses the same feed, with a `Code` label, the receiving agent, and
+counts of returned turns and source sessions. Each turn shows its source agent,
+short session ID, recorded activity date range, and plain-text `PROMPT` / `RECALL`
+previews. Set `RELATE_CHYRON_PREVIEW_CHARS=150` in `.env` to control the characters
+per preview (positive integer, default 150); restart the console after changing
+it. Redaction and whitespace normalization happen before clipping. The additional
+`[…N more chars]` suffix counts text omitted from the returned excerpt, while
+`[evidence truncated]` marks clipping in retrieval itself. Partial turns and local
+evidence awaiting replication are labeled. Date ranges describe captured activity,
+not guaranteed conversation start/end times. Session counts describe the returned
+context; they do not imply consecutive turn depth or cross-session recall without
+the requesting session's identity. Chat recall retains its question/Cypher display.
+
 The usage playground presets and `/api/usage` distinguish observed requests,
 reported calls, and reported query reuse. Registration-only connections are
 flagged as unverified coverage. See [enterprise analysis](docs/enterprise-analysis.md)

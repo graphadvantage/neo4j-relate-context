@@ -50,12 +50,14 @@ class CodingRecallTest(unittest.TestCase):
         key=r['sessions'][0]['id']
         s=self.recall.request('session',{'project':'repo','session':key,'limit':2})
         self.assertEqual(len(s['messages']),2)
+        self.assertTrue(all(m['turn_id'] and m['session_first_seen'] and m['session_last_seen'] for m in s['messages']))
         next_page=self.recall.request('session',{'project':'repo','session':key,'limit':2,'before_position':s['next_before_position']})
         self.assertLess(max(m['position'] for m in next_page['messages']),min(m['position'] for m in s['messages']))
         self.assertEqual(self.recall.request('session',{'project':'outside','session':key})['messages'],[])
         turn=r['matches'][0]['turn_id']
         e=self.recall.request('evidence',{'project':'repo','turn_id':turn})
         self.assertEqual(len(e['evidence']),2)
+        self.assertTrue(all(m['session_first_seen'] and m['session_last_seen'] for m in e['evidence']))
         self.assertEqual(self.recall.request('evidence',{'project':'outside','turn_id':turn})['evidence'],[])
 
     def test_no_topic_hits_still_reports_existing_sessions(self):
@@ -63,6 +65,23 @@ class CodingRecallTest(unittest.TestCase):
         self.assertEqual(r['matches'],[])
         self.assertEqual(len(r['sessions']),2)
         self.assertEqual(r['state'],'ready')
+
+    def test_old_match_carries_full_session_range_outside_recent_session_list(self):
+        direct_query(self.db, '''MATCH(s:ContextSession)-[:HAS_MESSAGE]->(m:ContextMessage)
+            SET m.timestamp=CASE WHEN s.source='claude-code' THEN '2026-11-28T10:00:00Z'
+                                 ELSE '2026-11-29T10:00:00Z' END''', {}, read_only=False)
+        direct_query(self.db, '''MATCH(s:ContextSession {source:'claude-code'})-[:HAS_MESSAGE]->(m:ContextMessage {kind:'prompt'})
+            SET m.timestamp='2026-11-27T10:00:00Z' ''', {}, read_only=False)
+        # Only the older session contains this search term.
+        direct_query(self.db, '''MATCH(s:ContextSession {source:'claude-code'})-[:HAS_MESSAGE]->(m:ContextMessage {kind:'prompt'})
+            SET m.body='uniquehistoricalterm' ''', {}, read_only=False)
+        result = self.recall.request('recall', {'project': 'repo', 'query': 'uniquehistoricalterm', 'limit': 1})
+        self.assertEqual(result['sessions'][0]['agent'], 'codex')
+        self.assertEqual(result['sessions'][0]['first_seen'], '2026-11-29T10:00:00Z')
+        match = result['matches'][0]
+        self.assertEqual(match['agent'], 'claude-code')
+        self.assertEqual(match['session_first_seen'], '2026-11-27T10:00:00Z')
+        self.assertEqual(match['session_last_seen'], '2026-11-28T10:00:00Z')
 
     def test_aura_failure_is_degraded_not_empty_and_scope_errors_make_no_calls(self):
         broken=CodingRecall(lambda *a,**kw:(_ for _ in ()).throw(OSError('private')))

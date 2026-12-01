@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {LiveRecallObserver,cypherTokens} from '../src/recall-chyron-model.ts';
+import {LiveRecallObserver,hasPendingCodeRecall,cypherTokens,previewText,codeSummary,codeDateRange} from '../src/recall-chyron-model.ts';
 const query={id:'query-id',cypher:'MATCH (n) RETURN n',question:'Who advises the trust?',source:'risk-mcp'};
 const receipt=(id,extra={})=>({id,agent:'claude-desktop',project:'risk',finished_at:'2026-11-30T20:00:00Z',recalled_queries:[query,query],...extra});
 
@@ -31,4 +31,61 @@ test('syntax tokens preserve literal content without interpreting markup',()=>{
  assert.equal(tokens.map(t=>t.text).join(''),text);
  assert(tokens.some(t=>t.kind==='literal' && t.text.includes('<script>')));
  assert(tokens.some(t=>t.kind==='parameter' && t.text==='$name'));
+});
+
+const turn={turn_id:'turn-1',agent:'claude-code',session_key:'source-session',session:'source',
+ prompt:{text:'<script>literal text</script>',omitted_chars:12},response:{text:'Returned context',omitted_chars:0},
+ session_first_seen:'2026-11-27T10:00:00Z',session_last_seen:'2026-11-28T11:00:00Z'};
+
+test('Code completions preserve provenance and do not require Cypher',()=>{
+ const observer=new LiveRecallObserver();
+ observer.observe({revision:1,recalls:[]},'','');
+ const code=receipt('code',{context_kind:'Code',agent:'codex',project:'repo',recalled_queries:undefined,recalled_code:[turn]});
+ const data={revision:2,recalls:[code]};
+ assert.deepEqual(observer.observe(data,'claude-code','repo'),[]);
+ const other=new LiveRecallObserver();
+ other.observe({revision:1,recalls:[]},'','');
+ const batches=other.observe(data,'codex','repo');
+ assert.equal(batches[0].kind,'Code');
+ assert.equal(batches[0].turns[0].agent,'claude-code');
+ assert.deepEqual(batches[0].queries,[]);
+ assert.deepEqual(other.observe(data,'codex','repo'),[]);
+});
+
+test('Code empty/degraded results are delivered but failed requests are not',()=>{
+ const observer=new LiveRecallObserver();
+ observer.observe({revision:1,recalls:[]},'','');
+ const code=(id,state)=>receipt(id,{context_kind:'Code',state,recalled_queries:undefined,recalled_code:[]});
+ const batches=observer.observe({revision:2,recalls:[code('empty','empty'),code('degraded','degraded'),code('failed','error')]},'','');
+ assert.deepEqual(batches.map(b=>b.id),['empty','degraded']);
+});
+
+test('Code recalls wait for completion and an explicit result before reporting empty',()=>{
+ const observer=new LiveRecallObserver();
+ observer.observe({revision:1,recalls:[]},'','');
+ const code=receipt('code',{context_kind:'Code',state:'running',recalled_queries:undefined,recalled_code:[]});
+ assert.deepEqual(observer.observe({revision:2,recalls:[code]},'',''),[]);
+ assert.deepEqual(observer.observe({revision:3,recalls:[{...code,state:'ready',recalled_code:undefined}]},'',''),[]);
+ const batches=observer.observe({revision:4,recalls:[{...code,state:'ready'}]},'','');
+ assert.equal(batches.length,1);
+ assert.deepEqual(batches[0].turns,[]);
+});
+
+test('pending Code recall suppresses stale empty results only in the selected scope',()=>{
+ const running=receipt('running',{context_kind:'Code',state:'running',finished_at:undefined});
+ const snapshot={revision:1,recalls:[running]};
+ assert.equal(hasPendingCodeRecall(snapshot,'claude-desktop','risk'),true);
+ assert.equal(hasPendingCodeRecall(snapshot,'codex','risk'),false);
+ assert.equal(hasPendingCodeRecall(snapshot,'claude-desktop','other'),false);
+ assert.equal(hasPendingCodeRecall({recalls:[{...running,state:'ready',finished_at:'2026-11-30T20:00:00Z',recalled_code:[]}]},'',''),false);
+});
+
+test('preview suffixes describe hidden characters and dates describe recorded activity',()=>{
+ assert.equal(previewText(turn.prompt),'<script>literal text</script> […12 more chars]');
+ assert.equal(previewText(turn.response),'Returned context');
+ assert.equal(codeSummary([turn,{...turn,turn_id:'turn-2'},{...turn,turn_id:'turn-3',session_key:'another'}]),'3 turns / 2 sessions');
+ assert.match(codeDateRange(turn),/^recorded .+ → .+/);
+ assert.equal(codeDateRange({...turn,session_first_seen:undefined,session_last_seen:undefined}),'dates unavailable');
+ assert.match(codeDateRange({timestamp:'2026-11-28T11:00:00Z'}),/^turn recorded /);
+ assert.equal(codeDateRange({timestamp:'invalid'}),'dates unavailable');
 });

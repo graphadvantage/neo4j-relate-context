@@ -25,6 +25,7 @@ from .query_recall_metrics import QueryRecallMetrics
 from .query_reuse_metrics import QueryReuseMetrics
 from .os_user_topology import OSUserTopology
 from .routes import register
+from .recall_chyron import preview_limit
 from memory_graph import RELATE, direct_query
 
 
@@ -40,6 +41,7 @@ class Console:
         self.data = data
         self.spool = spool
         self.frontend = frontend
+        self.chyron_preview_chars = preview_limit()
         self.store = CaptureStore(data / "capture.rl", spool, data / "offsets.json")
         self.container_routes = ContainerRoutes(data, spool)
         self.sources = Sources(self.store.database, config, self.store.graph_lock,

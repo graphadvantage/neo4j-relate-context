@@ -13,20 +13,23 @@ WHERE ($source_agent IS NULL OR s.source=$source_agent)
 '''
 SESSIONS = BASE + '''
 OPTIONAL MATCH (s)-[:HAS_MESSAGE]->(m:ContextMessage)
-WITH s,max(m.timestamp) AS last_seen,count(DISTINCT m) AS messages
+WITH s,min(m.timestamp) AS first_seen,max(m.timestamp) AS last_seen,count(DISTINCT m) AS messages
 OPTIONAL MATCH(s)-[:HAS_TURN]->(t:ContextTurn)-[:HAS_MESSAGE]->(u:ContextMessage {kind:'prompt'})
-WITH s,last_seen,messages,t,u ORDER BY u.timestamp DESC,t.id DESC
-WITH s,last_seen,messages,head(collect(t)) AS latest
+WITH s,first_seen,last_seen,messages,t,u ORDER BY u.timestamp DESC,t.id DESC
+WITH s,first_seen,last_seen,messages,head(collect(t)) AS latest
 RETURN s.id AS id,s.session_id AS session,s.source AS agent,latest.git_commit AS git_commit,
        latest.git_branch AS git_branch,latest.git_dirty AS git_dirty,
        coalesce(latest.git_source,'unavailable') AS git_source,
-       last_seen,messages ORDER BY last_seen DESC,s.id LIMIT $limit
+       first_seen,last_seen,messages ORDER BY last_seen DESC,s.id LIMIT $limit
 '''
 TURN_RETURN = '''
+WITH s,t,u,a,r,relevance ORDER BY relevance DESC,u.timestamp DESC,t.id LIMIT $limit
+OPTIONAL MATCH(s)-[:HAS_MESSAGE]->(activity:ContextMessage)
+WITH s,t,u,a,r,relevance,min(activity.timestamp) AS session_first_seen,max(activity.timestamp) AS session_last_seen
 RETURN t.id AS turn_id,s.id AS session_key,s.session_id AS session,s.source AS agent,
        u.id AS prompt_id,substring(u.body,0,1600) AS prompt,
        a.id AS response_id,substring(a.body,0,4000) AS response,
-       r.summary AS reasoning_summary,u.timestamp AS timestamp,t.git_commit AS git_commit,
+       r.summary AS reasoning_summary,u.timestamp AS timestamp,session_first_seen,session_last_seen,t.git_commit AS git_commit,
        t.git_branch AS git_branch,t.git_dirty AS git_dirty,coalesce(t.git_source,'unavailable') AS git_source,
        size(u.body)>1600 OR size(a.body)>4000 AS evidence_truncated
 ORDER BY relevance DESC,timestamp DESC,turn_id LIMIT $limit
@@ -72,20 +75,27 @@ ORDER BY timestamp DESC,n.id LIMIT $limit
 """
 MESSAGES = BASE + '''
 WITH s WHERE s.id=$session OR s.session_id=$session
+OPTIONAL MATCH(s)-[:HAS_MESSAGE]->(activity:ContextMessage)
+WITH s,min(activity.timestamp) AS session_first_seen,max(activity.timestamp) AS session_last_seen
 MATCH(s)-[:HAS_MESSAGE]->(m:ContextMessage)
 WHERE $before_position IS NULL OR m.position<$before_position
 OPTIONAL MATCH(t:ContextTurn)-[:HAS_MESSAGE]->(m)
 RETURN s.id AS session_key,s.session_id AS session,s.source AS agent,
+       session_first_seen,session_last_seen,
        m.id AS message_id,m.position AS position,m.role AS role,m.kind AS kind,
-       m.body AS body,m.timestamp AS timestamp,t.git_commit AS git_commit,
+       m.body AS body,m.timestamp AS timestamp,t.id AS turn_id,t.git_commit AS git_commit,
        t.git_branch AS git_branch,t.git_dirty AS git_dirty,coalesce(t.git_source,'unavailable') AS git_source
 ORDER BY m.position DESC,m.id LIMIT $limit
 '''
 EVIDENCE = BASE + '''
-MATCH(s)-[:HAS_TURN]->(t:ContextTurn {id:$turn_id})-[:HAS_MESSAGE]->(m:ContextMessage)
+MATCH(s)-[:HAS_TURN]->(t:ContextTurn {id:$turn_id})
+OPTIONAL MATCH(s)-[:HAS_MESSAGE]->(activity:ContextMessage)
+WITH s,t,min(activity.timestamp) AS session_first_seen,max(activity.timestamp) AS session_last_seen
+MATCH(t)-[:HAS_MESSAGE]->(m:ContextMessage)
 OPTIONAL MATCH(t)-[:HAS_REASONING]->(r:ContextReasoning)
-RETURN s.id AS session_key,s.source AS agent,t.id AS turn_id,m.id AS message_id,
-       m.position AS position,m.role AS role,m.body AS body,m.timestamp AS timestamp,
+RETURN s.id AS session_key,s.session_id AS session,s.source AS agent,t.id AS turn_id,m.id AS message_id,
+       session_first_seen,session_last_seen,
+       m.position AS position,m.role AS role,m.kind AS kind,m.body AS body,m.timestamp AS timestamp,
        r.summary AS reasoning_summary,t.git_commit AS git_commit,
        t.git_branch AS git_branch,t.git_dirty AS git_dirty,coalesce(t.git_source,'unavailable') AS git_source
 ORDER BY m.position,m.id LIMIT $limit
