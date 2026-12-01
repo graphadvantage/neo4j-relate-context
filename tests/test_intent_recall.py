@@ -91,6 +91,90 @@ class IntentModelTest(unittest.TestCase):
 
 
 class RecallContractTest(unittest.TestCase):
+    def test_duplicate_queries_keep_only_highest_ranked_question(self):
+        question='who is the financial advisor for the Smith Family Trust?'
+        for questions,parameters,expected in (
+                ([question]*3,[{},'{}',{}],['first']),
+                ([question,'Who advises the Smith Family Trust?','Find the trust advisor'],[{}, {}, {}],['first']),
+                ([question]*3,[{'name':'Smith'},{'name':'Jones'},{'name':'Smith'}],['first','second'])):
+            ranked=[{'id':name,'question':text,'score':score}
+                    for name,text,score in zip(('first','second','third'),questions,(.99,.9,.8))]
+            def run(query,**params):
+                if 'ai.text.embed(' in query: return ranked
+                if query==REFERENCES:
+                    return [{'id':row['id'],'queries':[{'id':'q'+row['id'],
+                            'cypher':'RETURN $name AS advisor','parameters':parameter}]}
+                            for row,parameter in zip(ranked,parameters)]
+                return []
+            self.recall.run=run
+            self.recall.pending=lambda *args:([{'id':'second','query_id':'qsecond'}],[])
+            with self.subTest(questions=questions,parameters=parameters), patch.dict('os.environ',{
+                    'OPENAI_API_KEY':'unit-test-placeholder','RELATE_RECALL_TOP_K':'3',
+                    'RELATE_RECALL_QUERY_LIMIT':'1'}):
+                result=self.recall.request('recall',{'project':'repo','mcp_source_id':'neo4j-mcp-wam',
+                    'query':question,'mode':'enn'})
+                self.assertEqual(result['state'],'ready')
+                self.assertEqual([m['id'] for m in result['matches']],expected)
+                self.assertEqual(result['pending_local'],[])
+
+    def test_top_questions_keep_search_order_and_one_complete_query_each(self):
+        from relate_tap.recall_chyron import recalled_queries
+        ranked=[{'id':name,'question':name,'score':score}
+                for name,score in [('z',0.99),('b',0.8),('a',0.7),('c',0.6)]]
+        # Reference rows can arrive in a different order from semantic matches.
+        references=[{'id':name,'queries':[{'id':'bad','cypher':'description'},
+                    {'id':name+'1','cypher':f'RETURN "{name}"'},
+                    {'id':name+'2','cypher':'RETURN 2'}]} for name in ('a','b','z','c')]
+        def run(query,**params):
+            if 'ai.text.embed(' in query: return ranked
+            if query==REFERENCES: return references
+            return []
+        self.recall.run=run
+        self.recall.pending=lambda *args:([{'id':'local','query_id':'pending'}],[])
+        for setting in (1,2,3):
+            for requested in (None,1,2,3,20):
+                with self.subTest(setting=setting,limit=requested), patch.dict('os.environ',{
+                        'OPENAI_API_KEY':'unit-test-placeholder','RELATE_RECALL_TOP_K':str(setting),
+                        'RELATE_RECALL_QUERY_LIMIT':'1'}):
+                    body={'project':'repo','mcp_source_id':'risk','query':'supplier','mode':'enn'}
+                    if requested is not None: body['limit']=requested
+                    result=self.recall.request('recall',body)
+                    expected=['z','b','a'][:min(requested or setting,setting)]
+                    self.assertEqual([m['id'] for m in result['matches']],expected)
+                    self.assertTrue(all(len(m['queries'])==1 for m in result['matches']))
+                    self.assertEqual([q['id'] for q in recalled_queries(result)],[i+'1' for i in expected])
+                    self.assertEqual(result['pending_local'],[])
+
+    def test_invalid_top_k_is_rejected_before_provider_calls(self):
+        for value in ('0','4','invalid','1.5',''):
+            with self.subTest(value=value), patch.dict('os.environ',{'RELATE_RECALL_TOP_K':value}):
+                with self.assertRaisesRegex(ValueError,'RELATE_RECALL_TOP_K'):
+                    self.recall.request('recall',{'project':'repo','mcp_source_id':'risk','query':'supplier'})
+        self.assertEqual(self.calls,[])
+
+    def test_query_limit_is_independent_of_question_limit(self):
+        from relate_tap.recall_chyron import recalled_queries
+        original=self.recall.run
+        def run(query,**params):
+            if query==REFERENCES:
+                return [{'id':'intent','queries':[{'id':str(i),'cypher':f'RETURN {i}'} for i in range(7)]}]
+            return original(query,**params)
+        self.recall.run=run
+        for count in (1,2,7):
+            with self.subTest(count=count), patch.dict('os.environ',{
+                    'OPENAI_API_KEY':'unit-test-placeholder','RELATE_RECALL_QUERY_LIMIT':str(count)}):
+                result=self.recall.request('recall',{'project':'repo','mcp_source_id':'risk','query':'supplier'})
+                self.assertEqual(len(result['matches']),1)
+                self.assertEqual(len(result['matches'][0]['queries']),count)
+                self.assertEqual(len(recalled_queries(result)),count)
+
+    def test_invalid_query_limit_is_rejected_before_provider_calls(self):
+        for value in ('0','-1','invalid','1.5',''):
+            with self.subTest(value=value), patch.dict('os.environ',{'RELATE_RECALL_QUERY_LIMIT':value}):
+                with self.assertRaisesRegex(ValueError,'RELATE_RECALL_QUERY_LIMIT'):
+                    self.recall.request('recall',{'project':'repo','mcp_source_id':'risk','query':'supplier'})
+        self.assertEqual(self.calls,[])
+
     def test_historical_abbreviation_is_not_presented_as_ready(self):
         recall=IntentRecall()
         recall.run=lambda *a,**k:[{'id':'q','cypher':'MATCH (n) RETURN ...'}]
