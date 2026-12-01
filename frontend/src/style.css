@@ -30,5 +30,16 @@
 .chyron-next,.chyron-pause{flex:none;border:1px solid #2c4a4e;border-radius:4px;background:#081517;color:#83dccc;width:26px;height:26px;font-size:11px}
 .recall-chyron.paused .chyron-track{animation-play-state:paused}
 .chyron-window[role=button]{cursor:pointer}
+.brand:hover,.brand:focus-visible{text-decoration:underline;text-underline-offset:5px}
+.playground-sidebar{display:flex;flex-direction:column}
+.playground-sidebar>*{flex-shrink:0}
+.console>header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:24px}
+.console>header .brand{justify-self:start;white-space:nowrap}
+.console>header .live{justify-self:end}
+.console-links{display:flex;align-items:center;justify-content:center;gap:12px;color:#b3c4cc;font-size:12px;white-space:nowrap}
+.console-links a:hover,.console-links a:focus-visible{color:#64e6c4}
+.console-links .github-link{display:inline-flex;padding:4px}
+@media(max-width:1100px){.console>header{height:auto;min-height:76px;grid-template-columns:minmax(0,1fr) auto;gap:12px 20px;padding-top:16px;padding-bottom:12px}.console-links{grid-row:2;grid-column:1/-1}.console>header .live{grid-row:1;grid-column:2}}
+@media(max-width:600px){.console>header .brand{white-space:normal}.brand{font-size:23px}.brand span{display:block;font-size:14px}.console>header .live{max-width:110px}}
 @keyframes recall-chyron-scroll{from{transform:translateX(var(--chyron-start))}to{transform:translateX(-100%)}}
 @media(prefers-reduced-motion:reduce){.chyron-track{animation:none;transform:none;will-change:auto}.chyron-window{overflow-x:auto}}
