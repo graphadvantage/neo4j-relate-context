@@ -6,7 +6,7 @@ export type RecallActivity = {id: string; agent: string; host: string; username?
 export type IntentStatistics = {state: string; groups: {project?: string; agents: string[]; intents: number}[]};
 export type Route = { captured_requests?: number; connection: string; server: string; agent: string; host: string; username: string; project?: string; project_display_name?: string; project_kind?: string; project_origin?: string; database: string; storage_id?: string; last_seen: string; active: boolean; identity_source: string; persisted_offset: number; database_state: string; replication: PushState; client_info?: {name: string}; commits?: Commit[] };
 export type Diagnostic = {id: string; source?: string; file?: string; offset?: number; error: string; first_seen: string; active: boolean; resolved_at?: string | null};
-export type Snapshot = { origin?: 'local' | 'aura'; selected_os_user?: string; os_users?: {id: string; name: string}[]; local_os_user_id?: string | null; os_user_status?: string; os_user_updated_at?: string | null; os_user_revision?: number; revision?: number; events: CaptureEvent[]; recalls?: RecallActivity[]; intent_stats?: IntentStatistics; cowork_stats?: {state: string; groups: {agent: string; project: string; hits: number}[]}; stats?: {groups: {agent?: string; project?: string; requests: number; cyphers: number}[]} | null; error_history?: Diagnostic[]; errors: {file: string; error: string; offset: number}[]; window: number; replication: {state: string}; routes?: Route[]; enterprise?: {name: string; kind: string} | null };
+export type Snapshot = { origin?: 'local' | 'aura'; selected_os_user?: string; os_users?: {id: string; name: string}[]; local_os_user_id?: string | null; os_user_status?: string; os_user_updated_at?: string | null; os_user_revision?: number; revision?: number; events: CaptureEvent[]; recalls?: RecallActivity[]; intent_stats?: IntentStatistics; query_reuse_stats?: {state: string; groups: {agent: string; project: string; queries: number; adapted?: number}[]}; query_recall_stats?: {state: string; groups: {agent: string; project: string; queries: number}[]}; cowork_stats?: {state: string; groups: {agent: string; project: string; hits: number}[]}; stats?: {groups: {agent?: string; project?: string; requests: number; cyphers: number}[]} | null; error_history?: Diagnostic[]; errors: {file: string; error: string; offset: number}[]; window: number; replication: {state: string}; routes?: Route[]; enterprise?: {name: string; kind: string} | null };
 export type Box = { id: string; title: string; subtitle: string; kind: string; x?: number; y?: number };
 export type Edge = { id: string; sources: string[]; targets: string[]; active?: boolean; activityId?: string; disabled?: boolean; actor?: string; kind?: 'recall'; detail?: string };
 
@@ -65,6 +65,27 @@ export function savedUserIntentCount(snapshot: Snapshot, agent: string, project:
   return snapshot.intent_stats.groups.filter(group=>(!project || group.project===project)
     && (!agent || group.agents.includes(agent) || (agent==='Unspecified' && !group.agents.length)))
     .reduce((total,group)=>total+group.intents,0);
+}
+
+export function savedCypherQueriesAdapted(snapshot: Snapshot, agent: string, project: string) {
+  if(snapshot.query_reuse_stats?.state!=='ready') return null;
+  return snapshot.query_reuse_stats.groups
+    .filter(group=>(!agent || group.agent===agent) && (!project || group.project===project))
+    .reduce((total,group)=>total+(group.adapted || 0),0);
+}
+
+export function savedCypherQueriesReused(snapshot: Snapshot, agent: string, project: string) {
+  if(snapshot.query_reuse_stats?.state!=='ready') return null;
+  return snapshot.query_reuse_stats.groups
+    .filter(group=>(!agent || group.agent===agent) && (!project || group.project===project))
+    .reduce((total,group)=>total+group.queries,0);
+}
+
+export function savedCypherQueriesRecalled(snapshot: Snapshot, agent: string, project: string) {
+  if(snapshot.query_recall_stats?.state!=='ready') return null;
+  return snapshot.query_recall_stats.groups
+    .filter(group=>(!agent || group.agent===agent) && (!project || group.project===project))
+    .reduce((total,group)=>total+group.queries,0);
 }
 
 export function savedCoworkRecallHits(snapshot: Snapshot, agent: string, project: string) {

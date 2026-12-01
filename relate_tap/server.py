@@ -26,6 +26,8 @@ from .bootstrap import agent_database
 from .diagnostics import Diagnostics
 from .intent_recall import IntentRecall
 from .cowork_metrics import CoworkMetrics
+from .query_recall_metrics import QueryRecallMetrics
+from .query_reuse_metrics import QueryReuseMetrics
 from .os_user_topology import OSUserTopology
 from memory_graph import RELATE, direct_query
 
@@ -42,6 +44,8 @@ def create_app(data=None, spool=None, config=None, frontend=None):
     sync = None
     recall = IntentRecall(sources)
     cowork_metrics = CoworkMetrics(store.database,store.graph_lock)
+    query_recall_metrics = QueryRecallMetrics(store.database,store.graph_lock)
+    query_reuse_metrics = QueryReuseMetrics(recall.run)
     os_user_topology = OSUserTopology(sources)
     diagnostics = Diagnostics(data)
     stop = asyncio.Event()
@@ -95,6 +99,7 @@ def create_app(data=None, spool=None, config=None, frontend=None):
     async def refresh_users():
         while not stop.is_set():
             await asyncio.to_thread(os_user_topology.refresh)
+            await asyncio.to_thread(query_reuse_metrics.refresh)
             try:
                 await asyncio.wait_for(stop.wait(), timeout=10)
             except asyncio.TimeoutError:
@@ -184,6 +189,10 @@ def create_app(data=None, spool=None, config=None, frontend=None):
                 await asyncio.to_thread(cowork_metrics.record,operation,body,result,client)
             except Exception as exc:
                 diagnostics.report('Cowork recall hits','Could not persist hit ('+type(exc).__name__+').')
+            try:
+                await asyncio.to_thread(query_recall_metrics.record,operation,body,result,client)
+            except Exception as exc:
+                diagnostics.report('Cypher queries recalled','Could not persist count ('+type(exc).__name__+').')
             return result
         except ValueError as exc:
             raise HTTPException(400,str(exc)) from None
@@ -276,12 +285,17 @@ def create_app(data=None, spool=None, config=None, frontend=None):
         except Exception as exc:
             diagnostics.report('Cowork recall hits','Stored totals unavailable ('+type(exc).__name__+').')
             cowork_stats={'state':'unavailable','groups':[]}
+        try:
+            query_recall_stats=query_recall_metrics.statistics()
+        except Exception as exc:
+            diagnostics.report('Cypher queries recalled','Stored totals unavailable ('+type(exc).__name__+').')
+            query_recall_stats={'state':'unavailable','groups':[]}
         coverage={r['connection']:r['captured_requests'] for r in (stats or {}).get('coverage',[])}
         # The console index spans local agent routes; count durable requests, not just the event window.
         for route in inventory['routes']:
             route['captured_requests']=coverage.get(route['connection'])
         result = {**snapshot, 'errors': errors, 'error_history': diagnostics.snapshot(), **inventory, 'enterprise': enterprise,
-                'recalls':recall_receipts(),'stats':stats,'intent_stats':recall.intent_stats,'cowork_stats':cowork_stats,
+                'recalls':recall_receipts(),'stats':stats,'intent_stats':recall.intent_stats,'cowork_stats':cowork_stats,'query_recall_stats':query_recall_stats,'query_reuse_stats':query_reuse_metrics.statistics,
                 "replication": dict(sync.status) if sync else {"state": state}}
         return os_user_topology.view(result, os_user)
 
@@ -293,7 +307,7 @@ def create_app(data=None, spool=None, config=None, frontend=None):
                 snapshot = topology(os_user)
                 # Full bounded snapshots make reconnects safe without per-browser cursors.
                 current = json.dumps([snapshot["revision"], snapshot["errors"], snapshot["replication"],
-                                      snapshot['routes'], snapshot['agents'], snapshot['enterprise'], snapshot['error_history'], snapshot['recalls'],snapshot['stats'],snapshot['intent_stats'],snapshot['cowork_stats'], snapshot['os_users'],snapshot['os_user_status'],snapshot['os_user_revision'],snapshot['local_os_user_id']])
+                                      snapshot['routes'], snapshot['agents'], snapshot['enterprise'], snapshot['error_history'], snapshot['recalls'],snapshot['stats'],snapshot['intent_stats'],snapshot['cowork_stats'],snapshot['query_recall_stats'],snapshot['query_reuse_stats'], snapshot['os_users'],snapshot['os_user_status'],snapshot['os_user_revision'],snapshot['local_os_user_id']])
                 if current != previous:
                     yield "data: " + json.dumps(snapshot) + "\n\n"
                     previous = current

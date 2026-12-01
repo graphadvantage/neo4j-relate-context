@@ -110,6 +110,12 @@ class OSUserTopology:
                 selected['recalls'] = [r for r in local.get('recalls', []) if r.get('username') == identity['name']]
             if identity and selected.get('stats'):
                 selected['stats'] = {'groups':[g for g in selected['stats']['groups'] if g.get('username') == identity['name']]}
+            if identity and selected.get('query_recall_stats'):
+                selected['query_recall_stats'] = {**selected['query_recall_stats'],
+                    'groups':[g for g in selected['query_recall_stats']['groups'] if g.get('username') == identity['name']]}
+            if identity and selected.get('query_reuse_stats'):
+                selected['query_reuse_stats'] = {**selected['query_reuse_stats'],
+                    'groups':[g for g in selected['query_reuse_stats']['groups'] if g.get('username') == identity['name']]}
             return {**selected, **metadata, 'origin': 'local', 'selected_os_user': 'local'}
         matches = lambda row: selection == 'all' or os_user_id(row.get('username') or '') == selection
         return {**metadata, 'origin': 'aura', 'selected_os_user': selection,
@@ -120,4 +126,7 @@ class OSUserTopology:
                 'stats': {'groups': [g for g in data['groups'] if matches(g)]} if updated_at else None,
                 # These enterprise counters have no OS user provenance: do not show local totals as remote totals.
                 'intent_stats': {'state': 'unavailable', 'groups': []},
-                'cowork_stats': {'state': 'unavailable', 'groups': []}}
+                'cowork_stats': {'state': 'unavailable', 'groups': []},
+                'query_recall_stats': {'state': 'unavailable', 'groups': []},
+                'query_reuse_stats': {**local.get('query_reuse_stats', {'state':'pending'}),
+                    'groups':[g for g in local.get('query_reuse_stats', {}).get('groups', []) if matches(g)]}}

@@ -369,6 +369,15 @@ In Claude's global Instructions for Claude, add this routing instruction once:
 > automatically, following its project scoping, privacy, and retry rules. No
 > separate request to save memory is needed; honor any request to pause or
 > exclude capture.
+>
+> For each domain-data question, recall first. Reuse an applicable recalled
+> query after checking the current schema, project, MCP source, and parameters.
+> Adapt a recalled query when needed; generate a new query only when no recalled
+> candidate can appropriately answer the question or recall is unavailable.
+> Record whether the query was reused, adapted, or newly generated, the source
+> query ID when applicable, and the reason for adaptation or generation.
+> For reuse or adaptation, include `reused_query_id` and `reuse_kind` (`exact`
+> or `adapted`) in the corresponding `record_turn.tool_calls` entry.
 
 The skill guides model tool calls; it is not a guaranteed transcript hook.
 Start a new chat after installation or a skill update to load the latest
@@ -536,9 +545,17 @@ reported calls, and reported query reuse. Registration-only connections are
 flagged as unverified coverage. See [enterprise analysis](docs/enterprise-analysis.md)
 for project/session identity, deduplication, and evidence boundaries.
 
-**Tool requests saved** and **Cypher queries saved** count persisted transport
+**Tool requests saved** and **Queries saved** count persisted transport
 records; repeated executions count separately. **User intents saved** counts
-promoted intents in Aura. **Cowork recall hits** counts Code recall receipts
+promoted intents in Aura. **Queries recalled** counts full Cypher statements
+returned by `recall_context`, including historical captured responses and repeated returns of
+the same query. References omitted for the response budget do not count.
+**Queries reused** and **Queries adapted** count explicit reuse receipts linked
+by source query ID, classified as `exact` or `adapted`. Each saved execution
+counts once; repeated executions count separately. These are client-reported
+attributions, not inferred text matches. Historical unreported reuse or adaptation
+remains unknown. The counters use replicated Aura evidence.
+**Cowork recall hits** counts Code recall receipts
 that return another agent's evidence in the same repository, once per receipt.
 A hit measures retrieval; it does not prove reuse. Totals persist across restarts
 and respect the applicable agent/project filters.

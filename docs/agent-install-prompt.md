@@ -313,6 +313,15 @@ automatically, following its project scoping, privacy, and retry rules.
 No separate request to save memory is needed; honor any request to pause
 or exclude capture.
 
+For each domain-data question, recall first. Reuse an applicable recalled
+query after checking the current schema, project, MCP source, and parameters.
+Adapt a recalled query when needed; generate a new query only when no recalled
+candidate can appropriately answer the question or recall is unavailable.
+Record whether the query was reused, adapted, or newly generated, the source
+query ID when applicable, and the reason for adaptation or generation.
+For reuse or adaptation, include `reused_query_id` and `reuse_kind` (`exact`
+or `adapted`) in the corresponding `record_turn.tool_calls` entry.
+
 I authorize ongoing capture of these exchanges and background replication
 to this installation's configured shared Aura memory database. Exclude
 credentials and other content prohibited by the skill.
