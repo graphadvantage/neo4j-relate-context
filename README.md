@@ -335,7 +335,7 @@ reopen Desktop after saving.
         "--name",
         "my-neo4j-mcp-source",
         "--project",
-        "your-project",
+        "my-project-name",
         "--",
         "neo4j-mcp"
       ],
