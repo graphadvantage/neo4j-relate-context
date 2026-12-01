@@ -91,7 +91,8 @@ REFERENCES = '''CYPHER 25
 UNWIND $ids AS id
 MATCH (i:ContextIntent {id:id,project:$project,mcp_source_id:$mcp_source_id})
 OPTIONAL MATCH (i)-[:RESOLVED_BY]->(q:ContextQuery {project:$project,mcp_source_id:$mcp_source_id})
-RETURN i.id AS id,collect(q{.id,.cypher,.parameters,.source,validation:'client_reported_unverified'})[0..5] AS queries
+WITH i,q ORDER BY q.timestamp DESC,q.id
+RETURN i.id AS id,collect(q{.id,.cypher,.parameters,.source,validation:'client_reported_unverified'})[0..$query_limit] AS queries
 '''
 GET_QUERY = '''CYPHER 25
 MATCH (i:ContextIntent {project:$project,mcp_source_id:$mcp_source_id})-[:RESOLVED_BY]->
@@ -260,7 +261,22 @@ class IntentRecall:
             from .coding_recall import CodingRecall
             return CodingRecall(self.run,self.sources,self.coding_search).request(operation,body)
         scoped = scope(body.get('project'),body.get('mcp_source_id'))
-        limit = body.get('limit',5)
+        top_k=3
+        query_limit=1
+        if operation=='recall':
+            try:
+                top_k=int(os.environ.get('RELATE_RECALL_TOP_K','3'))
+            except ValueError:
+                raise ValueError('RELATE_RECALL_TOP_K must be an integer between 1 and 3') from None
+            if not 1<=top_k<=3:
+                raise ValueError('RELATE_RECALL_TOP_K must be an integer between 1 and 3')
+            try:
+                query_limit=int(os.environ.get('RELATE_RECALL_QUERY_LIMIT','1'))
+            except ValueError:
+                raise ValueError('RELATE_RECALL_QUERY_LIMIT must be a positive integer') from None
+            if query_limit<1:
+                raise ValueError('RELATE_RECALL_QUERY_LIMIT must be a positive integer')
+        limit = body.get('limit',top_k if operation=='recall' else 5)
         if type(limit) is not int or not 1<=limit<=20:
             raise ValueError('limit must be between 1 and 20')
         max_chars = body.get('max_chars',12000)
@@ -269,6 +285,8 @@ class IntentRecall:
         result={'receipt_id':str(uuid.uuid4()),'scope':scoped,'origin':'aura',
                 'embedding_model':MODEL,'dimensions':DIMENSIONS,'state':'ready'}
         if operation=='recall':
+            # Bound questions independently from their associated query count.
+            limit=min(limit,top_k)
             query = body.get('query')
             if not isinstance(query,str) or not query.strip() or len(query)>8000:
                 raise ValueError('query must be between 1 and 8000 characters')
@@ -290,7 +308,10 @@ class IntentRecall:
                         text_rows=self.run(FULLTEXT,**scoped,lucene=lexical,model=MODEL,limit=min(20,limit*3))
                 matches=fuse(vector_rows,text_rows,limit)
                 references={r['id']:r['queries'] for r in self.run(REFERENCES,
-                    **scoped,ids=[r['id'] for r in matches])} if matches else {}
+                    **scoped,ids=[r['id'] for r in matches],query_limit=max(5,query_limit))} if matches else {}
+                selected=[]
+                seen_queries=set()
+                matched_ids={item['id'] for item in matches}
                 for item in matches:
                     item['question']=item['question'][:1200]
                     item['queries']=[]
@@ -301,14 +322,34 @@ class IntentRecall:
                         reference.pop('preview',None)
                         reference['retrieval_required']=False
                         item['queries'].append(reference)
+                        if len(item['queries'])>=query_limit:
+                            break
+                    distinct=[]
+                    for reference in item['queries']:
+                        parameters=reference.get('parameters') or {}
+                        if isinstance(parameters,str):
+                            try:
+                                parameters=json.loads(parameters)
+                            except ValueError:
+                                pass
+                        key=(reference['cypher'],json.dumps(parameters,sort_keys=True))
+                        if key not in seen_queries:
+                            seen_queries.add(key)
+                            distinct.append(reference)
+                    item['queries']=distinct
                     item['origin']='aura'
-                result['matches']=matches
+                    if item['queries']:
+                        selected.append(item)
+                # Keep the existing descending search rank; never re-sort by recency.
+                result['matches']=selected
                 result['next_step']='Use a relevant returned full Cypher after checking applicability. If retrieval_required is true, fetch get_query; never reconstruct omitted query text. Recall again for each new user intent.'
             except Exception as exc:
                 result.update(state='degraded',matches=[],errors=[{'source':'aura','error':type(exc).__name__}])
             local,errors=self.pending(scoped,query,limit)
-            known={row['id'] for row in result['matches']}
-            result['pending_local']=[row for row in local if row['id'] not in known]
+            # Do not reintroduce discarded duplicate questions as local references.
+            known=matched_ids if result['state']=='ready' else {row['id'] for row in result['matches']}
+            remaining=limit-len(result['matches'])
+            result['pending_local']=[row for row in local if row['id'] not in known][:remaining]
             if errors:
                 result.setdefault('errors',[]).extend(errors)
                 result['state']='degraded'

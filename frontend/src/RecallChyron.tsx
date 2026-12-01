@@ -18,7 +18,7 @@ export function RecallChyron({snapshot,agent,project}: {snapshot: Snapshot; agen
   useLayoutEffect(()=>{
     const measure=()=>{
       const start=viewport.current?.clientWidth || 0, width=track.current?.scrollWidth || 0;
-      setMotion({start,duration:Math.max(3,(start+width)/260)});
+      setMotion({start,duration:Math.max(3,(start+width)/200)});
     };
     measure();
     const observer=new ResizeObserver(measure);

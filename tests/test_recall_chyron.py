@@ -20,15 +20,19 @@ class RecallChyronTest(unittest.TestCase):
 
     def test_live_receipt_exposes_matched_question_and_returned_query(self):
         result={'state':'ready','receipt_id':'returned','scope':{'project':'risk','mcp_source_id':'risk'},
-                'matches':[{'question':'Stored question','queries':[{'id':'q','cypher':'RETURN 1'}]}]}
+                'matches':[{'question':'Stored question','queries':[{'id':'q','cypher':'RETURN 1'}]},
+                           {'question':'Second question','queries':[{'id':'q2','cypher':'RETURN 2'}]},
+                           {'question':'Third question','queries':[{'id':'q3','cypher':'RETURN 3'}]}]}
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             with patch('relate_tap.server.IntentRecall.request',return_value=result), \
                  patch('relate_tap.server.IntentRecall.enabled',return_value=False):
                 with TestClient(create_app(root/'data',root/'spool')) as client:
-                    client.post('/api/memory/recall',json={'project':'risk','query':'Incoming question',
+                    response=client.post('/api/memory/recall',json={'project':'risk','query':'Incoming question',
                         'mcp_source_id':'risk','_client':{'agent':'claude-desktop','host':'host','username':'person'}})
                     receipt=client.get('/api/topology').json()['recalls'][-1]
                     self.assertEqual(receipt['result_receipt_id'],'returned')
                     self.assertEqual(receipt['recalled_queries'][0]['question'],'Stored question')
                     self.assertEqual(receipt['recalled_queries'][0]['cypher'],'RETURN 1')
+                    self.assertEqual(receipt['recalled_queries'],recalled_queries(response.json()))
+                    self.assertEqual([q['id'] for q in receipt['recalled_queries']],['q','q2','q3'])

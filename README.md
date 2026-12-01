@@ -36,7 +36,16 @@ searchable intents scoped to the project and domain MCP source.
 Recall uses the current question, project, and actual domain
 `mcp_source_id`. When a response marks a query `retrieval_required: true`, fetch
 it with `get_query` before reuse. Check saved queries against the current schema
-and task. Intent promotion currently processes Claude Desktop query evidence.
+and task. Chat query recall returns the top 1–3 matching questions in descending
+search rank to both the agent and recall chyron. Set `RELATE_RECALL_TOP_K=3`
+in `.env` (valid values: 1–3) and `RELATE_RECALL_QUERY_LIMIT=1` (maximum complete
+queries per question, positive integer), then recreate the console
+with `docker compose up -d --no-deps console`. Requested limits can reduce this
+setting but cannot exceed it. Associated queries have no separate semantic score;
+recall selects complete queries by most recent execution within each question.
+Across these top matches, identical Cypher and parameters appear only once,
+under the highest-ranked question, even when the question wording differs.
+Intent promotion currently processes Claude Desktop query evidence.
 
 <img src="assets/context-harvest-and-recall.png" alt="Claude Desktop capturing domain MCP calls and recalling saved query evidence through Aura" width="800">
 
