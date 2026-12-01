@@ -14,7 +14,7 @@ from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .recall_chyron import recalled_queries
+from .recall_chyron import recalled_queries, recalled_code
 
 
 class ErrorBody(BaseModel):
@@ -52,6 +52,7 @@ def _memory_routes(app, c):
             activity={'id':str(uuid.uuid4()),'agent':client['agent'],'host':client['host'],
                 'username':client.get('username') if isinstance(client.get('username'),str) else None,
                 'project':body.get('project'),'tool':tools[operation],
+                'context_kind':body.get('context_kind','Chat'),
                 'started_at':datetime.now(timezone.utc).isoformat(),'state':'running'}
             with c.recall_activity_lock:
                 c.recall_activity.append(activity)
@@ -59,9 +60,14 @@ def _memory_routes(app, c):
         try:
             result=await asyncio.to_thread(c.recall.request,operation,body)
             state=result.get('state','ready')
-            if activity and operation in ('recall','query'):
+            if activity:
                 with c.recall_activity_lock:
-                    activity.update(recalled_queries=recalled_queries(result),result_receipt_id=result.get('receipt_id'))
+                    kind = result.get('scope', {}).get('context_kind', body.get('context_kind', 'Chat'))
+                    activity.update(context_kind=kind, result_receipt_id=result.get('receipt_id'))
+                    if kind == 'Code':
+                        activity.update(recalled_code=recalled_code(result, c.chyron_preview_chars))
+                    elif operation in ('recall', 'query'):
+                        activity.update(recalled_queries=recalled_queries(result))
             try:
                 await asyncio.to_thread(c.cowork_metrics.record,operation,body,result,client)
             except Exception as exc:
