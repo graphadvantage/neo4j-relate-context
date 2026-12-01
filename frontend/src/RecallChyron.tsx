@@ -3,11 +3,7 @@ import {LiveRecallObserver,hasPendingCodeRecall,cypherTokens,previewText,codeSum
 
 import type {Snapshot, RecalledCode} from './topology-model';
 
-function CodeRecallEntries({turns,state}: {turns: RecalledCode[]; state: string}) {
-  if(!turns.length) return <span className="chyron-query">
-    {state==='degraded'?'Code context unavailable':'No code turns returned'}
-    {state==='pending_replication'?' · pending replication':''}
-  </span>;
+function CodeRecallEntries({turns}: {turns: RecalledCode[]}) {
   return <>{turns.map((turn,index)=><span className="chyron-query chyron-code" key={index}>
     <span className="chyron-source">from {turn.agent || 'unknown agent'} · session {(turn.session || turn.session_key)?.slice(0,8) || 'unknown'}</span>
     <span className="chyron-meta">{codeDateRange(turn)}</span>
@@ -51,7 +47,7 @@ export function RecallChyron({snapshot,agent,project}: {snapshot: Snapshot; agen
     <div className="chyron-window" ref={viewport} role={batch?'button':undefined} tabIndex={batch?0:undefined} aria-label={batch?(paused?'Resume recalled context':'Pause recalled context'):'Recalled context'} aria-pressed={batch?paused:undefined} title={batch?(paused?'Click to resume':'Click to pause'):undefined} onClick={batch?togglePause:undefined} onKeyDown={event=>{if(batch && (event.key==='Enter' || event.key===' ')){event.preventDefault();togglePause();}}}>
       {batch?<div key={batch.id} ref={track} className="chyron-track" onAnimationEnd={advance} style={{'--chyron-start':`${motion.start}px`,'--chyron-duration':`${motion.duration}s`} as CSSProperties}>
         <span className="chyron-meta">{batch.kind} · to {batch.agent} · {new Date(batch.timestamp).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}{batch.kind==='Code' && ` · ${codeSummary(batch.turns)}`}{batch.state==='degraded' && ' · degraded'}</span>
-        {batch.kind==='Code'?<CodeRecallEntries turns={batch.turns} state={batch.state}/>:batch.queries.map((query,index)=><span className="chyron-query" key={index}>
+        {batch.kind==='Code'?<CodeRecallEntries turns={batch.turns}/>:batch.queries.map((query,index)=><span className="chyron-query" key={index}>
           <span className="chyron-source">{query.source || 'Cypher'}{query.id ? ` · ${query.id.slice(0,8)}` : ''}</span>
           {query.question && <span className="chyron-question">{query.question.replace(/\s+/g,' ')}</span>}
           <code>{cypherTokens(query.cypher.replace(/[\r\n\t]+/g,' ')).map((token,i)=><span key={i} className={'cypher-'+token.kind}>{token.text}</span>)}</code>

@@ -42,7 +42,8 @@ export class LiveRecallObserver {
         || (receipt.context_kind==='Code' && !Array.isArray(receipt.recalled_code))
         || this.seen.has(receipt.id)) continue;
       this.seen.add(receipt.id);
-      if(baseline || (receipt.context_kind!=='Code' && !receipt.recalled_queries?.length) || receipt.state==='error' || (agent && receipt.agent!==agent) || (project && receipt.project!==project)) continue;
+      const hasContent=receipt.context_kind==='Code'?receipt.recalled_code?.length:receipt.recalled_queries?.length;
+      if(baseline || !hasContent || receipt.state==='error' || (agent && receipt.agent!==agent) || (project && receipt.project!==project)) continue;
       batches.push({id:receipt.id,timestamp:receipt.finished_at,agent:receipt.agent,kind:receipt.context_kind || 'Chat',state:receipt.state,queries:receipt.recalled_queries || [],turns:receipt.recalled_code || []});
     }
     this.initialized=true;

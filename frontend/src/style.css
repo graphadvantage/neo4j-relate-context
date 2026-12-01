@@ -30,7 +30,7 @@
 .chyron-next,.chyron-pause{flex:none;border:1px solid #2c4a4e;border-radius:4px;background:#081517;color:#83dccc;width:26px;height:26px;font-size:11px}
 .recall-chyron.paused .chyron-track{animation-play-state:paused}
 .chyron-window[role=button]{cursor:pointer}
-.brand:hover,.brand:focus-visible{text-decoration:underline;text-underline-offset:5px}
+.brand a{text-decoration:none}
 .playground-sidebar{display:flex;flex-direction:column}
 .playground-sidebar>*{flex-shrink:0}
 .console>header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:24px}

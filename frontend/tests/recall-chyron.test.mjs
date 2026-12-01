@@ -52,23 +52,24 @@ test('Code completions preserve provenance and do not require Cypher',()=>{
  assert.deepEqual(other.observe(data,'codex','repo'),[]);
 });
 
-test('Code empty/degraded results are delivered but failed requests are not',()=>{
+test('empty Code recalls never enter the ticker, regardless of result state',()=>{
  const observer=new LiveRecallObserver();
  observer.observe({revision:1,recalls:[]},'','');
  const code=(id,state)=>receipt(id,{context_kind:'Code',state,recalled_queries:undefined,recalled_code:[]});
- const batches=observer.observe({revision:2,recalls:[code('empty','empty'),code('degraded','degraded'),code('failed','error')]},'','');
- assert.deepEqual(batches.map(b=>b.id),['empty','degraded']);
+ const snapshot={revision:2,recalls:[code('empty','empty'),code('ready','ready'),code('degraded','degraded'),code('pending','pending_replication'),code('failed','error')]};
+ assert.deepEqual(observer.observe(snapshot,'',''),[]);
+ assert.deepEqual(observer.observe(snapshot,'',''),[]);
 });
 
-test('Code recalls wait for completion and an explicit result before reporting empty',()=>{
+test('Code recalls wait for completion and returned turns before entering the ticker',()=>{
  const observer=new LiveRecallObserver();
  observer.observe({revision:1,recalls:[]},'','');
  const code=receipt('code',{context_kind:'Code',state:'running',recalled_queries:undefined,recalled_code:[]});
  assert.deepEqual(observer.observe({revision:2,recalls:[code]},'',''),[]);
  assert.deepEqual(observer.observe({revision:3,recalls:[{...code,state:'ready',recalled_code:undefined}]},'',''),[]);
- const batches=observer.observe({revision:4,recalls:[{...code,state:'ready'}]},'','');
+ const batches=observer.observe({revision:4,recalls:[{...code,state:'ready',recalled_code:[turn]}]},'','');
  assert.equal(batches.length,1);
- assert.deepEqual(batches[0].turns,[]);
+ assert.deepEqual(batches[0].turns,[turn]);
 });
 
 test('pending Code recall suppresses stale empty results only in the selected scope',()=>{
