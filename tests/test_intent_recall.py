@@ -5,7 +5,7 @@ from unittest.mock import patch
 from memory_mcp import respond
 from relate_tap.intent_model import bounded, candidate, fuse, lucene_query, scope, source_from_tool, query_integrity
 from memory_graph import exchange
-from relate_tap.intent_recall import IntentRecall, ENN, ANN, FULLTEXT, REFERENCES
+from relate_tap.intent_recall import IntentRecall, FULLTEXT, REFERENCES
 
 
 class IntentModelTest(unittest.TestCase):

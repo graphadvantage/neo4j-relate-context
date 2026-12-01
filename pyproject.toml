@@ -23,3 +23,24 @@ py-modules = ["memory_graph", "database_lock", "aura_sync", "memory_mcp"]
 
 [tool.setuptools.package-data]
 relate_tap = ["skills/*/SKILL.md"]
+
+[tool.ruff]
+# Match the existing compact house style; flag correctness, not line length.
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+# Lock in ruff's default rule set (pyflakes + the pycodestyle logic/syntax
+# groups). Line-length (E501) and whitespace (E2) groups are intentionally left
+# out: the codebase uses a deliberately dense, long-line style and reformatting
+# it would be pure noise. E701/E702 (multiple statements per line) belong to the
+# default E7 group but are part of that same house style, so they are relaxed.
+select = ["E4", "E7", "E9", "F"]
+ignore = [
+    "E701",  # multiple statements on one line (colon) — intentional compact style
+    "E702",  # multiple statements on one line (semicolon) — intentional compact style
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests lean hardest on the compact style and use throwaway bindings.
+"tests/*" = ["E741"]
