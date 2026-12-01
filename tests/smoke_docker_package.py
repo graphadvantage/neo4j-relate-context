@@ -1,5 +1,6 @@
 """Disposable concurrency/restart check for the built Docker package. No Aura or real data."""
 from concurrent.futures import ThreadPoolExecutor
+import getpass
 import json
 import os
 from pathlib import Path
@@ -75,6 +76,7 @@ assert rows==[{'cypher':'RETURN $value AS value'}],rows
                           'response':'saved fixture'}}}]
             output=docker('exec','-i','-e','RELATE_TAP_CLIENT_GIT_DIR=/host/repo/.git',
                           '-e','RELATE_TAP_CLIENT_ORIGIN=https://github.com/package-fixture/repository.git',
+                          '-e','RELATE_TAP_CLIENT_USERNAME='+getpass.getuser(),
                           name,'python3','-m','relate_tap.docker_mcp','memory','--agent','codex',
                           input=''.join(json.dumps(m)+'\n' for m in messages))
             rows=[json.loads(line) for line in output.splitlines()]
