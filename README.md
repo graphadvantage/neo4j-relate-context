@@ -706,7 +706,7 @@ docker compose up -d --no-deps console
       "--name",
       "my-neo4j-mcp-source",
       "--project",
-      "your-project",
+      "my-project-name",
       "--",
       "neo4j-mcp"
     ],
