@@ -68,6 +68,18 @@ an animated topology path proves delivery to Aura.
 | Embeddings | Not required | OpenAI key required for intent embeddings |
 
 
+### Cross-agent coding recall
+
+Omit `project` to use the Git-origin default advertised by the memory
+server. Omit `source_agent` to recall work from all agents:
+
+```json
+{"context_kind": "Code", "query": "design decisions"}
+```
+
+Pass this to `recall_context`. Expand a returned turn with `get_evidence`, or a
+session with `get_session`, using `context_kind: "Code"`.
+
 ## Architecture
 
 The host runs the agents, domain MCP servers, and their stdio taps. Docker owns
@@ -629,16 +641,6 @@ authorization system.
 
 ## Notes
 
-Omit `project` to use the Git-origin default advertised by the memory
-server. Omit `source_agent` to recall work from all agents:
-
-```json
-{"context_kind": "Code", "query": "design decisions"}
-```
-
-Pass this to `recall_context`. Expand a returned turn with `get_evidence`, or a
-session with `get_session`, using `context_kind: "Code"`.
-
 ### Truncating context
 
 These commands delete saved context. Back up anything you need first. Quit the
@@ -688,4 +690,68 @@ reconnect the clients. Skip the seed importer to avoid restoring old snapshots:
 
 ```bash
 docker compose up -d --no-deps console
+```
+
+### Claude Desktop MCP example
+
+1. "my-neo4j-mcp-source" -- a tapped domain mcp
+2. "enterprise-memory-mcp" -- mcp to read from shared enterprse memory on Aura
+3. "relate-memory-mcp" -- mcp to write to the claude-desktop.rl 
+
+```json
+"mcpServers": {
+  "my-neo4j-mcp-source": {
+    "command": "/usr/local/bin/relate-tap",
+    "args": [
+      "--name",
+      "my-neo4j-mcp-source",
+      "--project",
+      "your-project",
+      "--",
+      "neo4j-mcp"
+    ],
+    "env": {
+      "NEO4J_MCP_URI": "neo4j+s://AURA_URI",
+      "NEO4J_MCP_USERNAME": "neo4j",
+      "NEO4J_MCP_PASSWORD": "AURA_PASSWORD",
+      "NEO4J_MCP_DATABASE": "neo4j",
+      "NEO4J_MCP_READ_ONLY": "true",
+      "NEO4J_MCP_TELEMETRY": "false",
+      "NEO4J_MCP_LOG_LEVEL": "info",
+      "NEO4J_MCP_LOG_FORMAT": "text",
+      "NEO4J_MCP_SCHEMA_SAMPLE_SIZE": "200"
+    }
+  },
+  "enterprise-memory-mcp": {
+    "command": "/usr/local/bin/relate-tap",
+    "args": [
+      "--name",
+      "enterprise-memory-mcp",
+      "--project",
+      "enterprise-memory-mcp",
+      "--",
+      "neo4j-mcp"
+    ],
+    "env": {
+      "NEO4J_URI": "neo4j+s://99325915.databases.neo4j.io",
+      "NEO4J_USERNAME": "neo4j",
+      "NEO4J_PASSWORD": "6h0bN1ARNo8eq4ayPK4R-CVzm2a0Hkmvdig3-P_Odlo",
+      "NEO4J_DATABASE": "neo4j",
+      "NEO4J_READ_ONLY": "true",
+      "NEO4J_TELEMETRY": "false",
+      "NEO4J_LOG_LEVEL": "info",
+      "NEO4J_LOG_FORMAT": "text",
+      "NEO4J_SCHEMA_SAMPLE_SIZE": "200"
+    }
+  },
+  "relate-memory-mcp": {
+    "command": "/bin/bash",
+    "args": [
+      "/Users/michaelmoore/GitHub/neo4j-relate-context/scripts/relate-mcp.sh",
+      "memory",
+      "--agent",
+      "claude-desktop"
+    ]
+  }
+}
 ```
