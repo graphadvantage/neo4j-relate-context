@@ -555,7 +555,10 @@ Open the console at [http://localhost:8080/](http://localhost:8080/).
 The **Host OS User** selector defaults to your local OS account. Choose another
 account or **All OS users** to inspect replicated topologies from Aura. Hostnames
 remain connection metadata, so network name changes do not split an account.
-Remote views show recorded connections; live heartbeat and replication status remain local.
+Remote views show recorded connections; live heartbeat and replication status remain local. The console can map multiple hosts (users) and their agents interacting with the same repos/projects.
+
+<img src="assets/claude-multi-user-cowork.png" alt="Application service architecture" width="800">
+
 
 The [console](http://localhost:8080/) shows capture and recall routes, replication
 status, saved totals, and a Cypher playground for inspecting local graphs.
@@ -597,6 +600,8 @@ remains unknown. The counters use replicated Aura evidence.
 that return another agent's evidence in the same repository, once per receipt.
 A hit measures retrieval; it does not prove reuse. Totals persist across restarts
 and respect the applicable agent/project filters.
+
+<img src="assets/application-diagram.png" alt="Application service architecture" width="800">
 
 ## Development and reference
 
@@ -663,7 +668,6 @@ supply Person, Object, Location, Event, and Organization entities linked to
 messages. Automatic entity and relationship extraction is not implemented.
 Project and source scoping constrain retrieval; they are not a tenant
 authorization system.
-
 
 ## Notes
 
